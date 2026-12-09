@@ -263,7 +263,7 @@ def test_pre_filter_enforces_internships_only_and_work_mode():
     )
     ok, reason = passes_pre_filter(full_time_job, {"work_mode": "Any"})
     assert not ok
-    assert "Not an internship" in reason
+    assert "internship" in reason.lower()
 
     onsite_intern = JobListing(
         external_id="remotive:100",
@@ -488,3 +488,43 @@ def test_analytics_db_tracks_unique_visitors_and_runs_without_pii(tmp_path: Path
     assert summary["total_runs"] == 1
     assert summary["total_discovered"] == 42
     assert summary["regions"][0]["region"] == "nigeria"
+
+
+def test_undergraduate_filter_rejects_graduate_nysc_and_unrelated_keywords():
+    grad_job = JobListing(
+        external_id="g:1",
+        title="Graduate Engineering Trainee",
+        company="Shell",
+        location="Lagos",
+        url="https://shell.com",
+        source="remotive",
+        description="2027 Graduate Programme for recent graduates and NYSC.",
+    )
+    ok_g, reason_g = passes_pre_filter(grad_job, {"keywords": ["engineering", "intern"]}, keywords=["engineering", "intern"])
+    assert not ok_g
+    assert "Graduate" in reason_g
+
+    unrelated_intern = JobListing(
+        external_id="g:2",
+        title="Social Media Marketing Intern",
+        company="BrandCo",
+        location="Remote",
+        url="https://brand.co",
+        source="remotive",
+        description="Manage Instagram and TikTok campaigns.",
+    )
+    ok_u, reason_u = passes_pre_filter(unrelated_intern, {}, keywords=["embedded", "stm32", "intern"])
+    assert not ok_u
+    assert "keywords" in reason_u.lower()
+
+    assert len(load_company_urls(region="All")) >= 200
+    assert len(load_company_urls(region="nigeria")) >= 80
+
+
+def test_startups_list_has_over_500_urls():
+    from src.config import STARTUP_URLS_PATH, _read_urls_from_file
+
+    startups = _read_urls_from_file(STARTUP_URLS_PATH, region="All")
+    combined = load_company_urls(region="All", include_startups=True)
+    assert len(startups) >= 500
+    assert len(combined) >= 650

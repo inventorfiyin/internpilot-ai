@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -329,7 +330,7 @@ def crawl_custom_company_url(url: str, timeout: int = 5) -> JobListing | None:
     for a in soup.find_all("a", href=True):
         href = a["href"].strip()
         label = a.get_text(" ", strip=True).lower()
-        if any(k in href.lower() or k in label for k in ("intern", "student", "early-career", "graduate")):
+        if any(k in href.lower() or k in label for k in ("intern", "siwes", "student", "industrial")):
             direct_apply_url = urljoin(clean_url, href)
             break
 
@@ -371,77 +372,96 @@ def crawl_custom_company_url(url: str, timeout: int = 5) -> JobListing | None:
 def search_live_web_internships(
     keywords: list[str],
     region: str = "All",
-    limit: int = 30,
+    limit: int = 40,
     timeout: int = 8,
 ) -> list[JobListing]:
-    """Search the open web via Bing RSS across multiple targeted queries for live internships."""
-    kw_part = " ".join(keywords[:3]) if keywords else "engineering"
+    """Search Bing RSS & Google News RSS for live internships matching any discipline (Chemical, Embedded, Mech, Civil, Software, etc.)."""
+    kw_clean = [k.strip() for k in keywords if k.strip() and k.strip().lower() not in ("intern", "internship")]
+    kw_part = " ".join(kw_clean[:3]) if kw_clean else "engineering"
     region_norm = region.lower()
 
     if region_norm == "nigeria":
         queries = [
-            f"{kw_part} internship Nigeria 2027 apply",
-            f"SIWES industrial training {kw_part} Nigeria careers",
-            f"engineering summer internship Lagos Abuja Nigeria",
+            f'"{kw_part}" internship OR SIWES Nigeria 2027 -graduate -nysc',
+            f'{kw_part} industrial training Lagos Abuja Port Harcourt',
+            f'site:myjobmag.com OR site:jobberman.com {kw_part} intern',
+            f'{kw_part} undergraduate internship Nigeria careers',
         ]
     elif region_norm == "uk":
         queries = [
-            f"{kw_part} summer internship UK 2027 apply",
-            f"industrial placement {kw_part} UK careers",
+            f'{kw_part} summer internship undergraduate UK 2027 -graduate',
+            f'site:gradcracker.com OR site:targetjobs.co.uk {kw_part} internship',
+            f'{kw_part} industrial placement student UK 2027',
         ]
     elif region_norm == "taiwan":
         queries = [
-            f"{kw_part} summer internship Taiwan 2027 apply",
-            f"engineering intern Taiwan semiconductor hardware",
+            f'{kw_part} summer internship Taiwan 2027 student',
+            f'{kw_part} intern Taiwan careers',
         ]
     elif region_norm == "europe_global":
         queries = [
-            f"{kw_part} summer internship Europe Germany Netherlands 2027",
-            f"{kw_part} internship Singapore Japan Canada 2027",
+            f'{kw_part} summer internship undergraduate Europe Germany Netherlands 2027',
+            f'{kw_part} internship Singapore Japan Canada 2027 student',
         ]
     else:
         queries = [
-            f"{kw_part} summer internship 2027 apply",
-            f"{kw_part} internship Nigeria 2027 apply",
-            f"{kw_part} internship UK Europe Taiwan 2027",
+            f'{kw_part} summer internship undergraduate 2027 -graduate',
+            f'{kw_part} internship SIWES Nigeria 2027 -nysc',
+            f'{kw_part} summer internship UK Europe Taiwan 2027',
+            f'site:gradcracker.com OR site:myjobmag.com {kw_part} intern',
         ]
 
     results: list[JobListing] = []
     seen_links: set[str] = set()
-    per_query = max(8, limit // len(queries))
+    per_query = max(10, limit // len(queries))
 
-    for q in queries:
-        try:
-            resp = requests.get(
-                "https://www.bing.com/search",
-                params={"q": q, "format": "rss"},
-                headers={"User-Agent": USER_AGENT},
-                timeout=timeout,
-            )
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "xml")
-            for idx, item in enumerate(soup.find_all("item")[:per_query]):
-                title = item.title.get_text(strip=True) if item.title else "Internship"
-                link = item.link.get_text(strip=True) if item.link else ""
-                if not link or link in seen_links:
-                    continue
-                seen_links.add(link)
-                desc = item.description.get_text(" ", strip=True) if item.description else ""
-                domain = urlparse(link).netloc.replace("www.", "") if link else "web"
-                company = domain.split(".")[0].capitalize() if domain else "Web"
-                results.append(
-                    JobListing(
-                        external_id=f"web:{domain}:{idx}:{abs(hash(link)) % 100000}",
-                        title=title[:120],
-                        company=company,
-                        location="Nigeria" if "nigeria" in q.lower() else (region if region != "All" else "Global / See link"),
-                        url=link,
-                        source="live_web",
-                        description=desc[:2000],
-                    )
+    def _fetch_rss(url: str, params: dict, tag_loc: str) -> list[JobListing]:
+        out: list[JobListing] = []
+        resp = requests.get(url, params=params, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "xml")
+        for idx, item in enumerate(soup.find_all("item")[:per_query]):
+            title = item.title.get_text(strip=True) if item.title else "Internship"
+            link = item.link.get_text(strip=True) if item.link else ""
+            if not link or link in seen_links:
+                continue
+            seen_links.add(link)
+            desc = item.description.get_text(" ", strip=True) if item.description else ""
+            domain = urlparse(link).netloc.replace("www.", "") if link else "web"
+            company = domain.split(".")[0].capitalize() if domain else "Web"
+            out.append(
+                JobListing(
+                    external_id=f"web:{domain}:{idx}:{abs(hash(link)) % 100000}",
+                    title=title[:120],
+                    company=company,
+                    location=tag_loc,
+                    url=link,
+                    source="live_web",
+                    description=desc[:2000],
                 )
-        except Exception:
-            continue
+            )
+        return out
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = []
+        for q in queries:
+            loc = "Nigeria" if "nigeria" in q.lower() or "myjobmag" in q.lower() else (region if region != "All" else "Global / See link")
+            futs.append(pool.submit(_fetch_rss, "https://www.bing.com/search", {"q": q, "format": "rss"}, loc))
+        # Also query Google News RSS for fresh internship announcements in the exact field
+        futs.append(
+            pool.submit(
+                _fetch_rss,
+                "https://news.google.com/rss/search",
+                {"q": f"{kw_part} internship 2027", "hl": "en-US", "gl": "US", "ceid": "US:en"},
+                region if region != "All" else "Global",
+            )
+        )
+        for fut in as_completed(futs):
+            try:
+                results.extend(fut.result())
+            except Exception:
+                continue
+
     return results[:limit]
 
 
@@ -487,9 +507,11 @@ def discover_all_jobs(
                 warnings.append(f"{name} error: {exc}")
 
     if use_custom_urls and company_urls:
-        urls_to_scan = company_urls[:max_custom_urls]
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            futs = {pool.submit(crawl_custom_company_url, u, 5): u for u in urls_to_scan}
+        shuffled = list(company_urls)
+        random.shuffle(shuffled)
+        urls_to_scan = shuffled[:max_custom_urls]
+        with ThreadPoolExecutor(max_workers=24) as pool:
+            futs = {pool.submit(crawl_custom_company_url, u, 4): u for u in urls_to_scan}
             for fut in as_completed(futs):
                 url = futs[fut]
                 try:

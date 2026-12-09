@@ -14,6 +14,7 @@ TAILORED_CVS_DIR = DATA_DIR / "tailored_cvs"
 PROFILE_PATH = DATA_DIR / "profile.json"
 PROFILE_TEMPLATE_PATH = DATA_DIR / "profile.template.json"
 COMPANY_URLS_PATH = DATA_DIR / "company_urls.txt"
+STARTUP_URLS_PATH = DATA_DIR / "startup_urls.txt"
 ATS_COMPANIES_PATH = DATA_DIR / "ats_companies.json"
 DB_PATH = DATA_DIR / "applications.db"
 
@@ -64,7 +65,7 @@ def save_profile(profile: dict, path: Path = PROFILE_PATH) -> None:
     path.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def load_company_urls(path: Path = COMPANY_URLS_PATH, region: str = "All") -> list[str]:
+def _read_urls_from_file(path: Path, region: str = "All") -> list[str]:
     if not path.exists():
         return []
     urls: list[str] = []
@@ -90,6 +91,17 @@ def load_company_urls(path: Path = COMPANY_URLS_PATH, region: str = "All") -> li
         if region_norm == "all" or region_norm == current_region:
             urls.append(stripped)
     return urls
+
+
+def load_company_urls(
+    path: Path = COMPANY_URLS_PATH,
+    region: str = "All",
+    include_startups: bool = True,
+) -> list[str]:
+    urls = _read_urls_from_file(path, region=region)
+    if include_startups:
+        urls.extend(_read_urls_from_file(STARTUP_URLS_PATH, region=region))
+    return list(dict.fromkeys(urls))
 
 
 def save_company_urls(urls: list[str], path: Path = COMPANY_URLS_PATH) -> None:

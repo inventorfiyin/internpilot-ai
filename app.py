@@ -26,9 +26,13 @@ from src.profile_builder import (
 )
 
 JOB_TRACKS = {
-    "Engineering Internships (Recommended)": "embedded, hardware, electrical, mechanical, civil, telecom, power, iot, engineering, intern",
-    "Software, AI & Data Internships": "software, python, javascript, react, backend, fullstack, data, ai, ml, intern",
-    "Business, Finance & Operations Internships": "finance, analyst, operations, product, marketing, consulting, business, intern",
+    "Embedded Systems, Electronics & IoT": "embedded, firmware, stm32, esp32, pcb, kicad, hardware, iot, robotics, intern",
+    "Chemical, Petroleum & Process Engineering": "chemical, process, petroleum, refinery, hse, polymer, lab, plant, energy, intern",
+    "Mechanical, Aerospace & Robotics": "mechanical, cad, solidworks, robotics, manufacturing, thermal, automotive, aerospace, intern",
+    "Civil, Structural & Construction": "civil, structural, autocad, construction, geotechnical, site, infrastructure, intern",
+    "Electrical, Power & Renewable Energy": "electrical, power, solar, substation, grid, protection, control, instrumentation, intern",
+    "Software, AI & Data": "software, python, javascript, react, backend, fullstack, data, ai, ml, intern",
+    "Business, Finance & Accounting": "finance, accounting, analyst, operations, product, marketing, consulting, business, intern",
     "Custom (Enter your own)": "",
 }
 
@@ -586,14 +590,15 @@ with tab_run:
         min_score = st.slider("Auto-Apply Threshold (Match %)", 0, 100, int(profile.get("min_match_score", 75)))
         c_s1, c_s2 = st.columns(2)
         with c_s1:
-            max_apps = st.number_input("Max internships to audit", 1, 50, 15)
+            max_apps = st.number_input("Max internships to audit", 1, 50, 20)
         with c_s2:
-            max_sites = st.number_input("Company websites to scan", 0, 80, 25, help="Higher scans more Nigeria/UK/Taiwan/EU portals.")
+            max_sites = st.number_input("Company websites to scan", 0, 100, 35, help="Shuffles across 200+ Nigeria/UK/Taiwan/EU portals each run.")
 
     with col2:
         st.markdown("**Search Sources (Parallel & Fast)**")
         use_live_web = st.checkbox("Live Web Search (Open Internet Internships)", value=True)
-        use_custom = st.checkbox("Curated Company Websites (Nigeria, UK, Taiwan, EU)", value=True)
+        use_startups = st.checkbox("Include 500+ Startups (Less Crowded, Higher Reply Rate)", value=True)
+        use_custom = st.checkbox("Curated Major Companies (Nigeria, UK, Taiwan, EU)", value=True)
         use_ats = st.checkbox("Tech ATS Boards (Greenhouse / Lever / Ashby)", value=True)
         use_jsearch = st.checkbox("LinkedIn, Indeed & Glassdoor (RapidAPI JSearch)", value=bool(settings.rapidapi_jsearch_key))
         use_remotive = st.checkbox("Remotive (Remote API)", value=True)
@@ -609,7 +614,7 @@ with tab_run:
         index=0,
     )
     delivery_mode = "auto_send" if "Auto-send" in delivery_choice else ("draft_to_self" if "MY inbox" in delivery_choice else "draft_only")
-    dry_run = st.toggle("Dry Run (safe test without sending real SMTP emails)", value=True)
+    dry_run = st.toggle("Dry Run (turn ON only to test without sending real SMTP emails)", value=False)
 
     if not settings.gemini_api_key:
         st.info("ℹ️ No Gemini API key entered — using the **Built-in Local ATS Fallback Engine** (works offline, no key needed).")
@@ -640,6 +645,7 @@ with tab_run:
                 use_jsearch=use_jsearch,
                 use_adzuna=False,
                 use_custom_urls=use_custom,
+                include_startups=use_startups,
                 use_live_web=use_live_web,
                 max_custom_urls=int(max_sites),
                 db=db,

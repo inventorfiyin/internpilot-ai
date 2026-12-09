@@ -6,15 +6,22 @@
     "xmos",
     "ultraleap",
     "graphcore",
-    "gitlab",
-    "stripe",
-    "discord",
-    "figma"
+    "anduril",
+    "zipline",
+    "relativityspace",
+    "joby",
+    "formenergy",
+    "solugen",
+    "ginkgobioworks",
+    "samsara",
+    "monolithai",
+    "gitlab"
   ],
   "lever": [
-    "spotify",
-    "plaid",
-    "polestar"
+    "polestar",
+    "shieldai",
+    "figure",
+    "spotify"
   ],
   "ashby": [
     "linear",

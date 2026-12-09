@@ -292,6 +292,10 @@ def local_evaluate_and_tailor(
         "by combining structured hardware/software debugging with automated verification scripts, cutting manual diagnostic time significantly."
     )
 
+    is_cold_outreach = job.source == "custom_url"
+    role_phrase = f"an Undergraduate {profile.get('target_roles', ['Engineering'])[0]} Internship" if is_cold_outreach else f"the {job.title} internship"
+    subject_line = f"Undergraduate Internship / SIWES Inquiry ({', '.join(prioritized_skills[:2])}) - {full_name}" if is_cold_outreach else f"{job.title} Application - {full_name}"
+
     return FullApplicationAudit(
         match_score=score,
         hard_filter_passed=True,
@@ -308,11 +312,11 @@ def local_evaluate_and_tailor(
         tailored_cv=tailored_cv,
         why_this_company=why_company,
         technical_challenge_answer=tech_challenge,
-        email_subject=f"{job.title} Application - {full_name}",
+        email_subject=subject_line,
         email_body=(
             f"Dear {job.company} Hiring Team,\n\n"
-            f"I am writing to apply for the {job.title} internship ({profile.get('internship_duration', 'Summer 2027')}). "
-            f"With hands-on experience in {', '.join(prioritized_skills[:4])}, I would welcome the opportunity to contribute to {job.company}.\n\n"
+            f"I am writing to express my interest in {role_phrase} ({profile.get('internship_duration', 'Summer 2027')}) at {job.company}. "
+            f"With hands-on experience in {', '.join(prioritized_skills[:4])}, I would welcome the opportunity to contribute to your engineering team.\n\n"
             f"I have attached my tailored CV for your review"
             + (f", and you can view my work at {portfolio or linkedin}." if (portfolio or linkedin) else ".")
             + f"\n\nBest regards,\n{full_name}"

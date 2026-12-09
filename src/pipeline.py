@@ -18,20 +18,21 @@ from src.pdf_generator import generate_cv_pdf
 from src.profile_builder import build_candidate_context
 
 HARD_REJECT_PATTERNS = [
-    (r"\b(phd|doctorate)\s+(required|only)\b", "Requires PhD"),
-    (r"\b(10|8|7|5|4|3)\+?\s+years\s+(of\s+)?experience\b", "Requires multi-year experience (not internship)"),
-    (r"\b(senior|sr\.|staff|principal|director|vp|head\s+of)\b", "Senior/non-internship role"),
+    (r"\b(phd|doctorate|postgraduate|master'?s\s+required)\b", "Requires postgraduate/PhD degree"),
+    (r"\b(10|8|7|5|4|3|2)\+?\s+years\s+(of\s+)?experience\b", "Requires multi-year experience (not undergraduate internship)"),
+    (r"\b(senior|sr\.|staff|principal|director|vp|head\s+of|manager|lead\s+engineer)\b", "Senior/non-internship role"),
+    (r"\b(graduate\s+(program|programme|scheme|trainee|engineer|analyst|role|developer)|new\s+grad|nysc|corps\s+member)\b", "Graduate/NYSC role (user is undergraduate)"),
     (r"\b(us\s+citizen(ship)?\s+(only|required)|security\s+clearance\s+required)\b", "Restricted work authorization"),
 ]
 
 INTERNSHIP_SIGNAL_RE = re.compile(
-    r"\b(intern|internship|co-op|coop|siwes|industrial\s+training|trainee|apprentice|student|undergraduate|summer\s+202\d)\b",
+    r"\b(intern|internship|co-op|coop|siwes|industrial\s+training|industrial\s+placement|student|undergraduate|summer\s+202\d)\b",
     re.IGNORECASE,
 )
 
 
-def passes_pre_filter(job: JobListing, profile: dict) -> tuple[bool, str]:
-    """Lightweight Python filter: internships only, work mode, and hard dead-end rejection."""
+def passes_pre_filter(job: JobListing, profile: dict, keywords: list[str] | None = None) -> tuple[bool, str]:
+    """Strict undergraduate-internship filter: blocks graduate/senior roles and enforces keyword correlation."""
     title_lower = job.title.lower()
     combined = f"{job.title} {job.location} {job.description}".lower()
 
@@ -39,10 +40,17 @@ def passes_pre_filter(job: JobListing, profile: dict) -> tuple[bool, str]:
         if re.search(pattern, title_lower if "senior" in pattern else combined):
             return False, reason
 
-    # Enforce internship-only on job boards (custom_url company pages are allowed for direct internship outreach)
+    # Enforce undergraduate internship-only on job boards (custom_url company sites are allowed for cold outreach)
     if job.source != "custom_url":
-        if not INTERNSHIP_SIGNAL_RE.search(f"{job.title} {' '.join(job.tags)} {job.description[:800]}"):
-            return False, "Not an internship posting (full-time/experienced role)"
+        if not INTERNSHIP_SIGNAL_RE.search(f"{job.title} {' '.join(job.tags)} {job.description[:1000]}"):
+            return False, "Not an undergraduate internship posting"
+
+        # Strict keyword correlation: at least 1 user keyword (beyond generic 'intern') must match
+        kw_list = [k.strip().lower() for k in (keywords or profile.get("keywords", [])) if k.strip() and k.strip().lower() not in ("intern", "internship")]
+        if kw_list:
+            text_for_kw = f"{job.title} {' '.join(job.tags)} {job.description[:1500]}".lower()
+            if not any(k in text_for_kw for k in kw_list):
+                return False, "Does not match your search keywords"
 
     work_mode = (profile.get("work_mode") or "Any").lower()
     if "remote" in work_mode and "any" not in work_mode:
@@ -98,6 +106,7 @@ def run_pipeline(
     use_jsearch: bool = True,
     use_adzuna: bool = True,
     use_custom_urls: bool = True,
+    include_startups: bool = True,
     use_live_web: bool = True,
     max_custom_urls: int = 15,
     db: ApplicationDB | None = None,
@@ -121,7 +130,7 @@ def run_pipeline(
     kw = keywords if keywords is not None else profile.get("keywords", ["intern"])
     threshold = min_match_score if min_match_score is not None else int(profile.get("min_match_score", 75))
     candidate_context = build_candidate_context(profile)
-    company_urls = load_company_urls(region=region) if use_custom_urls else []
+    company_urls = load_company_urls(region=region, include_startups=include_startups) if (use_custom_urls or include_startups) else []
 
     log(f"Searching internships ({region}) with keywords: {', '.join(kw)}...")
     jobs, warnings = discover_all_jobs(
@@ -135,7 +144,7 @@ def run_pipeline(
         use_ats=use_ats,
         use_jsearch=use_jsearch,
         use_adzuna=use_adzuna,
-        use_custom_urls=use_custom_urls,
+        use_custom_urls=use_custom_urls or include_startups,
         use_live_web=use_live_web,
     )
     for w in warnings:
@@ -163,7 +172,7 @@ def run_pipeline(
             summary.already_seen += 1
             continue
 
-        ok_pre, pre_reason = passes_pre_filter(job, profile)
+        ok_pre, pre_reason = passes_pre_filter(job, profile, keywords=kw)
         if not ok_pre:
             summary.pre_filtered += 1
             summary.skipped += 1
