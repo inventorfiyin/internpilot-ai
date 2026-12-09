@@ -1,0 +1,713 @@
+"""Glassmorphic Streamlit Web App for InternPilot AI (Multi-User, Legal Consent, Theme Switcher, Separate Admin Route)."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import shutil
+import uuid
+from pathlib import Path
+from urllib.parse import quote
+import streamlit as st
+
+from src.analytics import AnalyticsDB
+from src.config import (
+    PROFILE_TEMPLATE_PATH,
+    Settings,
+    get_session_paths,
+    load_profile,
+)
+from src.database import ApplicationDB
+from src.pipeline import run_pipeline
+from src.profile_builder import (
+    extract_text_from_pdf,
+    fetch_github_summary,
+    fetch_portfolio_summary,
+)
+
+JOB_TRACKS = {
+    "Engineering Internships (Recommended)": "embedded, hardware, electrical, mechanical, civil, telecom, power, iot, engineering, intern",
+    "Software, AI & Data Internships": "software, python, javascript, react, backend, fullstack, data, ai, ml, intern",
+    "Business, Finance & Operations Internships": "finance, analyst, operations, product, marketing, consulting, business, intern",
+    "Custom (Enter your own)": "",
+}
+
+REGION_MAP = {
+    "All Visa-Friendly Countries (Nigeria + UK + Taiwan + Europe/Global)": "All",
+    "Nigeria": "nigeria",
+    "United Kingdom": "uk",
+    "Taiwan": "taiwan",
+    "Europe & Global (Germany, NL, CH, SG, JP, CA)": "europe_global",
+}
+
+DURATION_OPTIONS = [
+    "Summer 2027 (3 months / 10-12 weeks)",
+    "6 Months (SIWES / Industrial Training)",
+    "12 Months (Year in Industry / Co-op)",
+    "Flexible / Any Internship Duration",
+]
+
+WORK_MODE_OPTIONS = [
+    "Any (Remote, Hybrid, or Onsite)",
+    "Remote",
+    "Hybrid",
+    "Onsite",
+]
+
+st.set_page_config(page_title="InternPilot AI — Internship Apply Bot", page_icon="⚡", layout="wide")
+
+
+def _inject_theme_css(theme_mode: str) -> None:
+    if theme_mode == "Light":
+        theme_vars = """
+        --app-bg: radial-gradient(circle at top right, #e0e7ff 0%, #f8fafc 45%, #ecfeff 100%);
+        --card-bg: rgba(255, 255, 255, 0.72);
+        --card-border: rgba(99, 102, 241, 0.22);
+        --text-main: #0f172a;
+        --text-muted: #475569;
+        """
+    elif theme_mode == "Dark":
+        theme_vars = """
+        --app-bg: radial-gradient(circle at top right, #1e1b4b 0%, #090d16 50%, #042f2e 100%);
+        --card-bg: rgba(15, 23, 42, 0.66);
+        --card-border: rgba(129, 140, 248, 0.25);
+        --text-main: #f8fafc;
+        --text-muted: #94a3b8;
+        """
+    else:
+        theme_vars = """
+        --app-bg: radial-gradient(circle at top right, rgba(99,102,241,0.14) 0%, transparent 55%), radial-gradient(circle at bottom left, rgba(6,182,212,0.12) 0%, transparent 50%);
+        --card-bg: rgba(148, 163, 184, 0.09);
+        --card-border: rgba(148, 163, 184, 0.24);
+        --text-main: inherit;
+        --text-muted: #94a3b8;
+        """
+
+    st.markdown(
+        f"""
+        <style>
+        :root {{ {theme_vars} }}
+        .stApp {{ background: var(--app-bg); color: var(--text-main); }}
+        .block-container {{ padding-top: 1.25rem; padding-bottom: 2.5rem; max-width: 1180px; }}
+        .glass-hero {{
+            background: linear-gradient(135deg, rgba(67, 56, 202, 0.92) 0%, rgba(124, 58, 237, 0.88) 52%, rgba(6, 182, 212, 0.88) 100%);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            color: #ffffff;
+            padding: 1.8rem 2rem;
+            border-radius: 20px;
+            margin-bottom: 1.25rem;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow: 0 18px 40px rgba(79, 70, 229, 0.22);
+        }}
+        .glass-hero h1 {{ margin: 0 0 0.4rem 0; font-size: clamp(1.35rem, 2.6vw, 2.05rem); font-weight: 800; letter-spacing: -0.025em; }}
+        .glass-hero p {{ margin: 0; color: rgba(248, 250, 252, 0.92); font-size: clamp(0.88rem, 1.3vw, 1rem); line-height: 1.55; }}
+        .step-pills {{ display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 1rem; }}
+        .step-pill {{
+            background: rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(8px);
+            color: #ffffff;
+            padding: 0.34rem 0.85rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background: var(--card-bg);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px !important;
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 10px 28px rgba(79, 70, 229, 0.14);
+        }}
+        .badge {{
+            display: inline-block;
+            padding: 0.22rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            margin-right: 0.35rem;
+            margin-bottom: 0.25rem;
+        }}
+        .badge-auto {{ background: rgba(16, 185, 129, 0.18); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); }}
+        .badge-hold {{ background: rgba(245, 158, 11, 0.18); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.35); }}
+        .badge-ats {{ background: rgba(6, 182, 212, 0.16); color: #06b6d4; border: 1px solid rgba(6, 182, 212, 0.32); }}
+        .badge-gpa {{ background: rgba(139, 92, 246, 0.18); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.35); }}
+        div[data-testid="stMetric"] {{
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            padding: 0.9rem 1rem;
+            border-radius: 14px;
+            border: 1px solid var(--card-border);
+        }}
+        .app-footer {{
+            margin-top: 2.5rem;
+            padding: 1.25rem 0 0.5rem 0;
+            border-top: 1px solid var(--card-border);
+            text-align: center;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+        }}
+        .app-footer a {{ color: #818cf8; text-decoration: none; font-weight: 600; }}
+        .app-footer a:hover {{ text-decoration: underline; }}
+        @media (max-width: 768px) {{
+            .block-container {{ padding-left: 0.85rem; padding-right: 0.85rem; padding-top: 0.85rem; }}
+            .glass-hero {{ padding: 1.2rem 1.15rem; border-radius: 14px; }}
+            .step-pill {{ font-size: 0.74rem; padding: 0.25rem 0.6rem; }}
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _gmail_compose_url(to_email: str, subject: str, body: str) -> str:
+    return (
+        "https://mail.google.com/mail/?view=cm&fs=1"
+        f"&to={quote(to_email or '')}"
+        f"&su={quote(subject or '')}"
+        f"&body={quote(body or '')}"
+    )
+
+
+def _render_application_card(app: dict, key_prefix: str) -> None:
+    ats_score = app.get("ats_pass_score") or 0
+    audit = {}
+    if app.get("audit_report_json"):
+        try:
+            audit = json.loads(app["audit_report_json"])
+        except Exception:
+            audit = {}
+
+    rec = audit.get("action_recommendation", app["status"].upper())
+    badge_cls = "badge-auto" if rec == "AUTO-APPLY" else "badge-hold"
+    status_map = {
+        "sent": "✅ APPLIED (EMAIL SENT)",
+        "draft_emailed_to_user": "📩 DRAFT EMAILED TO YOU",
+        "dry_run": "🧪 DRY RUN (READY TO SEND)",
+        "tailored_no_email": "🔗 PORTAL APPLY ONLY",
+        "draft_saved": "📝 DRAFT READY",
+        "hold_review": "⏸️ HOLD / REVIEW",
+        "failed": "❌ EMAIL FAILED",
+    }
+    status_label = status_map.get(app["status"], app["status"].upper())
+
+    with st.container(border=True):
+        gpa_badge = "<span class='badge badge-gpa'>🎓 GPA/Result Requested</span>" if audit.get("gpa_requested") else ""
+        st.markdown(
+            f"<span class='badge {badge_cls}'>{rec}</span>"
+            f"<span class='badge badge-ats'>ATS Pass: {ats_score}%</span>"
+            f"<span class='badge badge-ats'>{status_label}</span>"
+            f"{gpa_badge}"
+            f"<br><strong>{app['title']}</strong> @ <strong>{app['company']}</strong> — Match: <strong>{app['match_score']}%</strong>",
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            f"Source: {app['source']} | Location: {app['location']} | "
+            f"Interview Odds: {audit.get('interview_probability', 'N/A')} | "
+            f"Email: {app['contact_email'] or 'Portal Only'}"
+        )
+
+        btn1, btn2, btn3 = st.columns(3)
+        with btn1:
+            if app.get("url"):
+                st.link_button("Apply on Site ↗", app["url"], use_container_width=True)
+        with btn2:
+            pdf_path = Path(app.get("cv_pdf_path") or "")
+            if pdf_path.exists():
+                st.download_button(
+                    "Download Tailored CV (PDF)",
+                    data=pdf_path.read_bytes(),
+                    file_name=pdf_path.name,
+                    mime="application/pdf",
+                    key=f"{key_prefix}_dl_{app['id']}",
+                    use_container_width=True,
+                )
+        with btn3:
+            gmail_url = _gmail_compose_url(app.get("contact_email", ""), app.get("email_subject", ""), app.get("email_body", ""))
+            st.link_button("Open Draft in Gmail ✉️", gmail_url, use_container_width=True)
+
+        with st.expander("View Email Draft, Gap Analysis & Portal Q&A"):
+            st.write(f"**AI Reasoning:** {app['match_reasoning']}")
+            if app.get("matched_keywords"):
+                st.write(f"**✅ Matched ATS Keywords:** {app['matched_keywords']}")
+            if app.get("missing_keywords"):
+                st.write(f"**⚠️ Missing Keywords:** {app['missing_keywords']}")
+
+            if app.get("email_subject"):
+                st.text_input("Subject", value=app["email_subject"], key=f"{key_prefix}_subj_{app['id']}")
+                st.text_area("Email Body", value=app["email_body"], height=140, key=f"{key_prefix}_body_{app['id']}")
+
+            if audit:
+                if audit.get("critical_dealbreakers"):
+                    st.write("**Critical Dealbreakers:** " + "; ".join(audit["critical_dealbreakers"]))
+                if audit.get("competitive_gaps"):
+                    st.write("**Competitive Gaps:** " + "; ".join(audit["competitive_gaps"]))
+                if audit.get("what_to_build_or_learn"):
+                    st.write("**Build/Learn (2–6 wks):** " + "; ".join(audit["what_to_build_or_learn"]))
+                if audit.get("why_this_company"):
+                    st.text_area("Portal Q&A — Why this company?", value=audit["why_this_company"], height=90, key=f"{key_prefix}_why_{app['id']}")
+                if audit.get("technical_challenge_answer"):
+                    st.text_area("Portal Q&A — Technical challenge", value=audit["technical_challenge_answer"], height=90, key=f"{key_prefix}_chal_{app['id']}")
+
+
+# Theme switcher in top-right
+top_l, top_r = st.columns([4, 1])
+with top_r:
+    theme_mode = st.selectbox("Theme", ["System", "Light", "Dark"], index=0, label_visibility="collapsed")
+_inject_theme_css(theme_mode)
+
+server_settings = Settings()
+analytics = AnalyticsDB()
+page_param = st.query_params.get("page", "")
+
+# ==============================================================================
+# SEPARATE OWNER TRAFFIC ROUTE (?page=admin) — Hidden from public users
+# ==============================================================================
+if page_param == "admin":
+    st.markdown(
+        """
+        <div class="glass-hero">
+          <h1>🔒 InternPilot AI — Owner Traffic Monitor</h1>
+          <p>Private aggregate usage dashboard. Zero CVs, emails, or API keys are ever collected or stored.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if not server_settings.admin_password:
+        st.error("`ADMIN_PASSWORD` is not configured in `.env` or environment secrets.")
+        st.stop()
+
+    if not st.session_state.get("is_admin"):
+        with st.form("admin_login_form"):
+            u_in = st.text_input("Username")
+            p_in = st.text_input("Password", type="password")
+            if st.form_submit_button("Sign In", type="primary"):
+                ok_user = hmac.compare_digest(u_in.strip(), server_settings.admin_username)
+                ok_pass = hmac.compare_digest(p_in, server_settings.admin_password)
+                if ok_user and ok_pass:
+                    st.session_state["is_admin"] = True
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+        st.stop()
+
+    traffic = analytics.get_summary()
+    t1, t2, t3, t4 = st.columns(4)
+    t1.metric("Unique Visitors", traffic["unique_visitors"])
+    t2.metric("Consented Visits", traffic["total_visits"])
+    t3.metric("Total Bot Runs", traffic["total_runs"])
+    t4.metric("Jobs Discovered", traffic["total_discovered"])
+
+    if traffic["daily"]:
+        st.markdown("### Daily Visitors & Bot Runs")
+        st.bar_chart(traffic["daily"], x="day", y=["visitors", "runs"])
+
+    c_reg, c_rec = st.columns(2)
+    with c_reg:
+        if traffic["regions"]:
+            st.markdown("### Popular Target Regions")
+            st.dataframe(traffic["regions"], use_container_width=True)
+    with c_rec:
+        if traffic["recent"]:
+            st.markdown("### Recent Anonymous Events")
+            st.dataframe(traffic["recent"], use_container_width=True)
+
+    st.markdown(
+        """
+        <div class="app-footer">
+          Made by <strong>Fiyinfoluwa Akinyemi</strong> · <a href="?">Back to Public App</a>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.stop()
+
+# ==============================================================================
+# PUBLIC MULTI-USER APP (Isolated Session + Legal Terms & Privacy Gate)
+# ==============================================================================
+if "session_id" not in st.session_state:
+    st.session_state["session_id"] = uuid.uuid4().hex[:12]
+if "profile" not in st.session_state:
+    st.session_state["profile"] = load_profile(PROFILE_TEMPLATE_PATH)
+
+session_id: str = st.session_state["session_id"]
+profile: dict = st.session_state["profile"]
+db_path, cvs_dir = get_session_paths(session_id)
+db = ApplicationDB(db_path=db_path)
+
+st.markdown(
+    """
+    <div class="glass-hero">
+      <h1>⚡ InternPilot AI — Smart Internship Apply Bot</h1>
+      <p>Discover summer &amp; SIWES internships across Nigeria, UK, Taiwan &amp; Europe — audit your fit with strict ATS rules, tailor a clean PDF CV per role, and either auto-send or open 1-click Gmail drafts.</p>
+      <div class="step-pills">
+        <span class="step-pill">1. Accept Terms &amp; Privacy</span>
+        <span class="step-pill">2. Upload CV &amp; Preferences</span>
+        <span class="step-pill">3. Search, Tailor &amp; Apply</span>
+        <span class="step-pill">🔒 Zero-Leak Isolated Session</span>
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# Legal Terms & Privacy Consent Gate (GDPR / NDPR compliant)
+if not st.session_state.get("accepted_terms"):
+    with st.container(border=True):
+        st.subheader("📜 Terms of Use & Privacy Policy")
+        st.markdown(
+            """
+            Before using **InternPilot AI**, please review and accept how your data is handled:
+            - **Your CV, Email & API Keys Stay Private:** Your uploaded CV, contact info, generated PDFs, and API keys are stored **only in your isolated temporary session** and are never shared with other users or sold to third parties.
+            - **Anonymous Usage Analytics Only:** With your consent, we record anonymous aggregate counters (a one-way hashed session ID, page visits, selected region/duration/work mode, and job counts) to monitor service traffic. **We never log your name, CV text, email address, or API keys.**
+            - **User Responsibility:** You are responsible for reviewing tailored CVs and application emails before sending, and for complying with third-party job portal terms.
+            - **No Guarantee:** ATS pass estimates and interview odds are advisory estimates only and do not guarantee employment.
+            """
+        )
+        agree = st.checkbox("I have read and accept the Terms of Use & Privacy Policy.")
+        if st.button("Continue to InternPilot AI →", type="primary", disabled=not agree):
+            st.session_state["accepted_terms"] = True
+            try:
+                analytics.record_visit(session_id)
+            except Exception:
+                pass
+            st.rerun()
+    st.markdown(
+        """
+        <div class="app-footer">
+          Made by <strong>Fiyinfoluwa Akinyemi</strong> ·
+          <a href="https://inventorfiyin.github.io/" target="_blank">Portfolio</a> ·
+          <a href="https://github.com/inventorfiyin" target="_blank">GitHub</a>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.stop()
+
+with st.sidebar:
+    st.header("🔑 AI & Email Setup")
+    st.caption("Everything stays in your private browser session.")
+
+    model_options = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro", "gemini-2.5-flash", "Custom"]
+    selected_model = st.selectbox("Gemini AI Model", model_options, index=0)
+    gemini_model = (
+        st.text_input("Custom Model ID", value="gemini-3.5-flash-lite")
+        if selected_model == "Custom"
+        else selected_model
+    )
+
+    user_gemini_key = st.text_input(
+        "Gemini API Key (Optional — fallback built in)",
+        value=st.session_state.get("gemini_key", ""),
+        type="password",
+        help="Free at https://aistudio.google.com/apikey",
+    )
+    st.session_state["gemini_key"] = user_gemini_key
+    effective_gemini_key = user_gemini_key or server_settings.gemini_api_key
+    if not user_gemini_key and server_settings.gemini_api_key:
+        st.caption("✅ Host Gemini key active (hidden).")
+
+    if st.button("Test Gemini Connection", use_container_width=True):
+        if not effective_gemini_key:
+            st.info("No key entered — built-in Local ATS Fallback Engine will be used.")
+        else:
+            try:
+                from google import genai
+                client = genai.Client(api_key=effective_gemini_key)
+                client.models.generate_content(model=gemini_model, contents="Reply OK")
+                st.success(f"Connected ({gemini_model})!")
+            except Exception:
+                st.error("Connection failed. Built-in Local ATS Fallback Engine will handle runs automatically.")
+
+    with st.expander("📧 Optional: Connect Gmail (for Auto-Send)"):
+        st.caption("Skip this if you want 1-click **Open in Gmail** drafts instead.")
+        smtp_user = st.text_input("Your Gmail", value=st.session_state.get("smtp_user", ""), placeholder="you@gmail.com")
+        smtp_pass = st.text_input("Gmail App Password (16 chars)", value=st.session_state.get("smtp_pass", ""), type="password")
+        smtp_host = st.text_input("SMTP Host", value="smtp.gmail.com")
+        smtp_port = st.number_input("SMTP Port", value=587, step=1)
+        st.session_state["smtp_user"] = smtp_user
+        st.session_state["smtp_pass"] = smtp_pass
+
+    with st.expander("🔍 Optional: LinkedIn & Indeed Key"):
+        user_jsearch_key = st.text_input(
+            "RapidAPI JSearch Key",
+            value=st.session_state.get("jsearch_key", ""),
+            type="password",
+        )
+        st.session_state["jsearch_key"] = user_jsearch_key
+        effective_jsearch_key = user_jsearch_key or server_settings.rapidapi_jsearch_key
+
+    st.markdown("---")
+    if st.button("🗑️ Clear My Session Data", use_container_width=True):
+        session_dir = db_path.parent
+        if session_dir.exists():
+            shutil.rmtree(session_dir, ignore_errors=True)
+        st.session_state["profile"] = load_profile(PROFILE_TEMPLATE_PATH)
+        st.session_state["session_id"] = uuid.uuid4().hex[:12]
+        st.rerun()
+
+settings = Settings(
+    gemini_api_key=effective_gemini_key,
+    gemini_model=gemini_model,
+    smtp_host=smtp_host,
+    smtp_port=int(smtp_port),
+    smtp_user=smtp_user,
+    smtp_password=smtp_pass,
+    sender_name=profile.get("full_name", ""),
+    rapidapi_jsearch_key=effective_jsearch_key,
+    adzuna_app_id="",
+    adzuna_app_key="",
+)
+
+tab_setup, tab_run, tab_tracker = st.tabs([
+    "1️⃣ Your CV & Preferences",
+    "2️⃣ Search & Apply",
+    "3️⃣ Drafts, ATS Audit & Links",
+])
+
+with tab_setup:
+    st.subheader("Upload Your CV & Pick Internship Preferences")
+
+    uploaded_pdf = st.file_uploader("Upload your CV (PDF) — extracts text automatically", type=["pdf"])
+    if uploaded_pdf is not None:
+        try:
+            extracted = extract_text_from_pdf(uploaded_pdf.read())
+            if extracted:
+                profile["master_cv_text"] = extracted
+                st.success(f"Extracted {len(extracted)} characters from {uploaded_pdf.name}. Click **Save** below.")
+            else:
+                st.warning("No text found in PDF. Please paste your CV text below.")
+        except Exception:
+            st.error("Could not read that PDF. Please paste your CV text below.")
+
+    track_choice = st.selectbox("What type of internship do you want?", list(JOB_TRACKS.keys()), index=0)
+
+    with st.form("profile_form"):
+        c1, c2 = st.columns(2)
+        with c1:
+            full_name = st.text_input("Full Name *", value=profile.get("full_name", ""), placeholder="e.g. Chinedu Okafor")
+            email = st.text_input("Your Email *", value=profile.get("email", ""), placeholder="e.g. chinedu@gmail.com")
+            grad_year = st.text_input("Academic Level & Graduation", value=profile.get("grad_year", "Undergraduate (Expected 2028)"))
+            location = st.text_input("Location & Visa Status", value=profile.get("location", ""), placeholder="e.g. Lagos, Nigeria (Open to relocation)")
+        with c2:
+            cgpa = st.text_input(
+                "Academic Result / CGPA (optional — added ONLY if company asks, e.g. Chevron/Aradel)",
+                value=profile.get("cgpa", ""),
+                placeholder="e.g. 4.65 / 5.00 (First Class)",
+            )
+            github_username = st.text_input("GitHub Username (optional)", value=profile.get("github_username", ""))
+            portfolio_url = st.text_input("Portfolio URL (optional)", value=profile.get("portfolio_url", ""))
+            linkedin_url = st.text_input("LinkedIn URL (optional)", value=profile.get("linkedin_url", ""))
+
+        d1, d2, d3 = st.columns(3)
+        with d1:
+            cur_dur = profile.get("internship_duration", DURATION_OPTIONS[0])
+            internship_duration = st.selectbox("Duration / Season", DURATION_OPTIONS, index=DURATION_OPTIONS.index(cur_dur) if cur_dur in DURATION_OPTIONS else 0)
+        with d2:
+            country_keys = list(REGION_MAP.keys())
+            cur_country = profile.get("target_country", country_keys[0])
+            target_country = st.selectbox("Target Country / Region", country_keys, index=country_keys.index(cur_country) if cur_country in country_keys else 0)
+        with d3:
+            cur_mode = profile.get("work_mode", WORK_MODE_OPTIONS[0])
+            work_mode = st.selectbox("Work Mode", WORK_MODE_OPTIONS, index=WORK_MODE_OPTIONS.index(cur_mode) if cur_mode in WORK_MODE_OPTIONS else 0)
+
+        default_kw = JOB_TRACKS[track_choice] or ", ".join(profile.get("keywords", ["intern"]))
+        keywords_input = st.text_input("Keywords (comma-separated)", value=default_kw)
+        master_cv_text = st.text_area(
+            "Your CV Text *",
+            value=profile.get("master_cv_text", ""),
+            height=210,
+            placeholder="Paste your CV text here (or upload PDF above)...",
+        )
+
+        if st.form_submit_button("Save My Profile & Preferences", type="primary"):
+            profile.update(
+                {
+                    "full_name": full_name.strip(),
+                    "email": email.strip(),
+                    "grad_year": grad_year.strip(),
+                    "cgpa": cgpa.strip(),
+                    "location": location.strip(),
+                    "internship_duration": internship_duration,
+                    "target_country": target_country,
+                    "work_mode": work_mode,
+                    "github_username": github_username.strip(),
+                    "portfolio_url": portfolio_url.strip(),
+                    "linkedin_url": linkedin_url.strip(),
+                    "keywords": [k.strip() for k in keywords_input.split(",") if k.strip()],
+                    "master_cv_text": master_cv_text.strip(),
+                }
+            )
+            st.success("Saved! Go to **2️⃣ Search & Apply**.")
+
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("Sync GitHub Repositories", use_container_width=True):
+            if not profile.get("github_username"):
+                st.warning("Save a GitHub username first.")
+            else:
+                try:
+                    with st.spinner("Syncing GitHub..."):
+                        profile["github_summary"] = fetch_github_summary(profile["github_username"])
+                    st.success("GitHub synced!")
+                except Exception:
+                    st.error("Could not fetch GitHub repos.")
+    with b2:
+        if st.button("Sync Portfolio Website", use_container_width=True):
+            if not profile.get("portfolio_url"):
+                st.warning("Save a Portfolio URL first.")
+            else:
+                try:
+                    with st.spinner("Syncing portfolio..."):
+                        profile["portfolio_summary"] = fetch_portfolio_summary(profile["portfolio_url"])
+                    st.success("Portfolio synced!")
+                except Exception:
+                    st.error("Could not fetch portfolio URL.")
+
+with tab_run:
+    st.subheader("Fast Internship Search & ATS Tailor")
+
+    if not profile.get("master_cv_text"):
+        st.warning("⚠️ Add your CV in **1️⃣ Your CV & Preferences** first.")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        keywords_str = st.text_input("Search Keywords", value=", ".join(profile.get("keywords", ["engineering", "intern"])))
+        region_keys = list(REGION_MAP.keys())
+        saved_region = profile.get("target_country", region_keys[0])
+        region_label = st.selectbox("Target Country / Region", region_keys, index=region_keys.index(saved_region) if saved_region in region_keys else 0)
+        min_score = st.slider("Auto-Apply Threshold (Match %)", 0, 100, int(profile.get("min_match_score", 75)))
+        c_s1, c_s2 = st.columns(2)
+        with c_s1:
+            max_apps = st.number_input("Max internships to audit", 1, 50, 15)
+        with c_s2:
+            max_sites = st.number_input("Company websites to scan", 0, 80, 25, help="Higher scans more Nigeria/UK/Taiwan/EU portals.")
+
+    with col2:
+        st.markdown("**Search Sources (Parallel & Fast)**")
+        use_live_web = st.checkbox("Live Web Search (Open Internet Internships)", value=True)
+        use_custom = st.checkbox("Curated Company Websites (Nigeria, UK, Taiwan, EU)", value=True)
+        use_ats = st.checkbox("Tech ATS Boards (Greenhouse / Lever / Ashby)", value=True)
+        use_jsearch = st.checkbox("LinkedIn, Indeed & Glassdoor (RapidAPI JSearch)", value=bool(settings.rapidapi_jsearch_key))
+        use_remotive = st.checkbox("Remotive (Remote API)", value=True)
+        use_arbeitnow = st.checkbox("Arbeitnow (Europe/Remote API)", value=True)
+
+    delivery_choice = st.radio(
+        "Email & Draft Mode",
+        options=[
+            "Generate Tailored CV + 1-Click Gmail Drafts (No Gmail password needed)",
+            "Email Tailored CV + Draft to MY inbox",
+            "Auto-send directly to companies (requires Gmail App Password in sidebar)",
+        ],
+        index=0,
+    )
+    delivery_mode = "auto_send" if "Auto-send" in delivery_choice else ("draft_to_self" if "MY inbox" in delivery_choice else "draft_only")
+    dry_run = st.toggle("Dry Run (safe test without sending real SMTP emails)", value=True)
+
+    if not settings.gemini_api_key:
+        st.info("ℹ️ No Gemini API key entered — using the **Built-in Local ATS Fallback Engine** (works offline, no key needed).")
+
+    ready_to_run = bool(profile.get("master_cv_text"))
+    if st.button("⚡ Start Fast Bot Run", type="primary", disabled=not ready_to_run):
+        kw_list = [k.strip() for k in keywords_str.split(",") if k.strip()]
+        log_box = st.empty()
+        logs: list[str] = []
+
+        def _log(msg: str) -> None:
+            logs.append(msg)
+            log_box.code("\n".join(logs[-18:]), language="text")
+
+        with st.spinner("Searching live web + company boards and running ATS audit..."):
+            summary = run_pipeline(
+                profile=profile,
+                settings=settings,
+                keywords=kw_list,
+                min_match_score=min_score,
+                max_applications=int(max_apps),
+                dry_run=dry_run,
+                delivery_mode=delivery_mode,
+                region=REGION_MAP[region_label],
+                use_remotive=use_remotive,
+                use_arbeitnow=use_arbeitnow,
+                use_ats=use_ats,
+                use_jsearch=use_jsearch,
+                use_adzuna=False,
+                use_custom_urls=use_custom,
+                use_live_web=use_live_web,
+                max_custom_urls=int(max_sites),
+                db=db,
+                output_dir=cvs_dir,
+                log_fn=_log,
+            )
+
+        try:
+            analytics.record_run(
+                session_id=session_id,
+                region=REGION_MAP[region_label],
+                duration=profile.get("internship_duration", ""),
+                work_mode=profile.get("work_mode", ""),
+                discovered=summary.discovered,
+                matched=summary.matched,
+                hold_review=summary.hold_review,
+            )
+        except Exception:
+            pass
+
+        st.success(
+            f"Finished! Discovered: {summary.discovered} | Auto-Apply: {summary.matched} | "
+            f"Drafts/Portal Ready: {summary.ready_portal} | Hold/Review: {summary.hold_review} | "
+            f"Pre-filtered: {summary.skipped}"
+        )
+
+        if summary.discovered_rows:
+            st.session_state["last_discovered_rows"] = summary.discovered_rows
+
+        recent_apps = [a for a in db.list_applications(limit=25) if a["status"] != "skipped"]
+        if recent_apps:
+            st.subheader("📋 Audited & Recommended Internships (Applied / Draft / Hold Status)")
+            for app_item in recent_apps:
+                _render_application_card(app_item, key_prefix="run")
+        else:
+            st.info("No internships passed the pre-filter or AI audit in this run. Try lowering the threshold or broadening keywords.")
+
+        if st.session_state.get("last_discovered_rows"):
+            with st.expander(f"🌐 All Discovered Company Jobs, Links & Found Emails ({len(st.session_state['last_discovered_rows'])})"):
+                st.dataframe(
+                    st.session_state["last_discovered_rows"],
+                    use_container_width=True,
+                    column_config={"Apply / Career URL": st.column_config.LinkColumn("Apply / Career URL")},
+                )
+
+with tab_tracker:
+    st.subheader("Your Tailored CVs, 1-Click Gmail Drafts & ATS Audits")
+    stats = db.get_stats()
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Audited", stats.get("total", 0))
+    m2.metric("Emailed / Inbox", stats.get("sent", 0) + stats.get("draft_emailed_to_user", 0))
+    m3.metric("Drafts & Portals", stats.get("dry_run", 0) + stats.get("draft_saved", 0) + stats.get("tailored_no_email", 0) + stats.get("hold_review", 0))
+    m4.metric("Pre-Filtered", stats.get("skipped", 0))
+
+    apps = [a for a in db.list_applications() if a["status"] != "skipped"]
+    if not apps:
+        st.info("No results yet. Run the bot in **2️⃣ Search & Apply**.")
+    else:
+        for app in apps:
+            _render_application_card(app, key_prefix="tab3")
+
+st.markdown(
+    """
+    <div class="app-footer">
+      Made by <strong>Fiyinfoluwa Akinyemi</strong> ·
+      <a href="https://inventorfiyin.github.io/" target="_blank">Portfolio</a> ·
+      <a href="https://github.com/inventorfiyin" target="_blank">GitHub</a>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)

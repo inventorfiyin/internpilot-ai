@@ -1,0 +1,28 @@
+{
+  "full_name": "",
+  "email": "",
+  "phone": "",
+  "location": "",
+  "grad_year": "Undergraduate (Expected 2027/2028)",
+  "cgpa": "",
+  "internship_duration": "Summer 2027 (3 months / 10-12 weeks)",
+  "target_country": "All Visa-Friendly Countries (Nigeria + UK + Taiwan + Europe/Global)",
+  "work_mode": "Any (Remote, Hybrid, or Onsite)",
+  "github_username": "",
+  "portfolio_url": "",
+  "linkedin_url": "",
+  "target_roles": [
+    "Engineering Intern"
+  ],
+  "keywords": [
+    "embedded",
+    "hardware",
+    "electrical",
+    "engineering",
+    "intern"
+  ],
+  "min_match_score": 75,
+  "master_cv_text": "",
+  "github_summary": "",
+  "portfolio_summary": ""
+}

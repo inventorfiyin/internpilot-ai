@@ -1,0 +1,24 @@
+{
+  "greenhouse": [
+    "wayve",
+    "ocado",
+    "raspberrypi",
+    "xmos",
+    "ultraleap",
+    "graphcore",
+    "gitlab",
+    "stripe",
+    "discord",
+    "figma"
+  ],
+  "lever": [
+    "spotify",
+    "plaid",
+    "polestar"
+  ],
+  "ashby": [
+    "linear",
+    "notion",
+    "perplexity"
+  ]
+}

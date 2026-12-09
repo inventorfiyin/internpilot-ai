@@ -1,0 +1,21 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# User session data, databases, and generated CVs (NEVER commit)
+data/sessions/
+data/tailored_cvs/
+data/applications.db
+data/analytics.db
+data/profile.json
+data/my_personal_profile.json
+*.db
+*.sqlite3
+
+# Python & caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

@@ -1,0 +1,490 @@
+"""Unit tests for the Internship Apply Bot."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from src.ai_engine import BulletRewrite, ExperienceEntry, FullApplicationAudit, TailoredCV
+from src.config import Settings, get_session_paths, load_company_urls, load_profile
+from src.database import ApplicationDB
+from src.job_discovery import JobListing, extract_emails_from_html, search_live_web_internships
+from src.pdf_generator import generate_cv_pdf
+from src.pipeline import passes_pre_filter, run_pipeline
+from src.profile_builder import build_candidate_context
+
+
+def _make_audit(
+    score: int = 90,
+    hard_pass: bool = True,
+    rec: str = "AUTO-APPLY",
+    ats_score: int = 92,
+) -> FullApplicationAudit:
+    return FullApplicationAudit(
+        match_score=score,
+        hard_filter_passed=hard_pass,
+        interview_probability="High (35-60%+)" if rec == "AUTO-APPLY" else "Low (<15%)",
+        action_recommendation=rec,
+        reasoning="Strong Python & embedded fit." if rec == "AUTO-APPLY" else "Missing required years.",
+        extracted_email="",
+        critical_dealbreakers=[] if rec == "AUTO-APPLY" else ["Requires 5+ years experience"],
+        competitive_gaps=["Kubernetes"],
+        what_to_build_or_learn=["Build a small Dockerized FastAPI service"],
+        ats_parsing_hazards=[],
+        weak_bullet_rewrites=[BulletRewrite(before="Worked on API", after="Engineered FastAPI service handling 500 req/s")],
+        tailored_cv=TailoredCV(
+            full_name="Ada Lovelace",
+            contact_line="ada@example.com | github.com/ada",
+            summary="Python and embedded systems intern candidate.",
+            skills=["Python", "FastAPI", "STM32"],
+            experience_and_projects=[ExperienceEntry(title="API", subtitle="Python", bullets="- Built API")],
+            education="B.Eng. EEE (2028)",
+            ats_pass_score=ats_score,
+            matched_keywords=["Python", "FastAPI"],
+            missing_keywords=["Kubernetes"],
+        ),
+        why_this_company="Excited by Acme's embedded telemetry platform.",
+        technical_challenge_answer="Reduced diagnostic time by 95% using multi-threaded Python.",
+        email_subject="Backend Intern Application - Ada",
+        email_body="Hi Acme team, attached is my tailored CV.",
+    )
+
+
+def test_extract_emails_prioritizes_careers_and_filters_assets():
+    html = """
+    <html><body>
+      <img src="logo@2x.png">
+      <a href="mailto:info@acme.io">Info</a>
+      <p>Send resumes to careers@acme.io or noise@sentry.io</p>
+    </body></html>
+    """
+    emails = extract_emails_from_html(html)
+    assert emails[0] == "careers@acme.io"
+    assert "info@acme.io" in emails
+    assert all("sentry.io" not in e and "@2x.png" not in e for e in emails)
+
+
+def test_generate_cv_pdf_creates_nonempty_pdf(tmp_path: Path):
+    cv = TailoredCV(
+        full_name="Ada Lovelace",
+        contact_line="ada@example.com | github.com/ada",
+        summary="CS student building backend APIs in Python — focused on reliability.",
+        skills=["Python", "FastAPI", "SQL", "Docker"],
+        experience_and_projects=[
+            ExperienceEntry(
+                title="Distributed Task Queue",
+                subtitle="Personal Project | Python, Redis",
+                bullets="- Built worker pool handling 500 jobs/sec.\n- Added retry & dead-letter support.",
+            )
+        ],
+        education="B.Sc. Computer Science (2027)",
+    )
+    pdf_path = generate_cv_pdf(cv, "Acme Corp", "Backend Intern", tmp_path)
+    assert pdf_path.exists()
+    assert pdf_path.stat().st_size > 500
+
+
+def test_database_deduplication_and_stats(tmp_path: Path):
+    db = ApplicationDB(db_path=tmp_path / "test.db")
+    assert not db.already_processed("job:1")
+    db.upsert_application(
+        external_id="job:1",
+        title="SWE Intern",
+        company="Acme",
+        location="Remote",
+        url="https://acme.io/jobs/1",
+        source="greenhouse",
+        contact_email="jobs@acme.io",
+        match_score=85,
+        match_reasoning="Strong Python match.",
+        status="sent",
+    )
+    assert db.already_processed("job:1")
+    stats = db.get_stats()
+    assert stats["sent"] == 1
+    assert stats["total"] == 1
+
+
+def test_build_candidate_context():
+    profile = {
+        "full_name": "Ada",
+        "email": "ada@example.com",
+        "master_cv_text": "Python developer",
+        "github_summary": "Repo: cool-api",
+        "portfolio_summary": "Portfolio: ada.dev",
+    }
+    ctx = build_candidate_context(profile)
+    assert "Python developer" in ctx
+    assert "Repo: cool-api" in ctx
+    assert "Portfolio: ada.dev" in ctx
+
+
+def test_pre_filter_rejects_phd_required():
+    job = JobListing(
+        external_id="x:1",
+        title="Research Intern",
+        company="Lab",
+        location="Remote",
+        url="https://lab.io",
+        source="remotive",
+        description="PhD required in quantum physics.",
+    )
+    ok, reason = passes_pre_filter(job, {})
+    assert not ok
+    assert "PhD" in reason
+
+
+def test_pipeline_dry_run_with_mocked_ai_and_discovery(tmp_path: Path, monkeypatch):
+    fake_job = JobListing(
+        external_id="custom:acme.io",
+        title="Backend Intern",
+        company="Acme",
+        location="Remote",
+        url="https://acme.io/careers",
+        source="custom_url",
+        description="Looking for Python & FastAPI intern.",
+        contact_email="careers@acme.io",
+    )
+    monkeypatch.setattr("src.pipeline.discover_all_jobs", lambda **kwargs: ([fake_job], []))
+    monkeypatch.setattr("src.pipeline.TAILORED_CVS_DIR", tmp_path / "cvs")
+
+    mock_ai = MagicMock()
+    mock_ai.evaluate_and_tailor.return_value = _make_audit(score=90, hard_pass=True, rec="AUTO-APPLY", ats_score=92)
+
+    db = ApplicationDB(db_path=tmp_path / "pipe.db")
+    summary = run_pipeline(
+        profile={"full_name": "Ada", "master_cv_text": "Python", "keywords": ["python"]},
+        settings=Settings(),
+        dry_run=True,
+        delivery_mode="auto_send",
+        db=db,
+        ai_engine=mock_ai,
+    )
+    assert summary.discovered == 1
+    assert summary.matched == 1
+    assert summary.sent == 1
+    rows = db.list_applications()
+    assert len(rows) == 1
+    assert rows[0]["status"] == "dry_run"
+    assert rows[0]["ats_pass_score"] == 92
+    assert "Python" in rows[0]["matched_keywords"]
+    audit_data = json.loads(rows[0]["audit_report_json"])
+    assert audit_data["action_recommendation"] == "AUTO-APPLY"
+    assert Path(rows[0]["cv_pdf_path"]).exists()
+
+
+def test_pipeline_hold_review_gate(tmp_path: Path, monkeypatch):
+    fake_job = JobListing(
+        external_id="custom:shell.com",
+        title="Process Engineering Intern",
+        company="Shell",
+        location="Lagos",
+        url="https://www.shell.com.ng/careers.html",
+        source="custom_url",
+        description="Chemical engineering process simulation.",
+        contact_email="hr@shell.example",
+    )
+    monkeypatch.setattr("src.pipeline.discover_all_jobs", lambda **kwargs: ([fake_job], []))
+    monkeypatch.setattr("src.pipeline.TAILORED_CVS_DIR", tmp_path / "cvs")
+
+    mock_ai = MagicMock()
+    mock_ai.evaluate_and_tailor.return_value = _make_audit(
+        score=45, hard_pass=False, rec="HOLD / DO NOT AUTO-APPLY", ats_score=50
+    )
+
+    db = ApplicationDB(db_path=tmp_path / "hold.db")
+    summary = run_pipeline(
+        profile={"full_name": "Ada", "master_cv_text": "EEE", "keywords": ["intern"]},
+        settings=Settings(),
+        dry_run=False,
+        delivery_mode="auto_send",
+        db=db,
+        ai_engine=mock_ai,
+    )
+    assert summary.hold_review == 1
+    assert summary.sent == 0
+    rows = db.list_applications()
+    assert rows[0]["status"] == "hold_review"
+
+
+def test_load_company_urls_by_region():
+    all_urls = load_company_urls(region="All")
+    ng_urls = load_company_urls(region="nigeria")
+    uk_urls = load_company_urls(region="uk")
+    tw_urls = load_company_urls(region="taiwan")
+    assert len(all_urls) >= 130
+    assert len(ng_urls) >= 30
+    assert len(uk_urls) >= 30
+    assert len(tw_urls) >= 20
+
+
+def test_pipeline_draft_to_self_mode(tmp_path: Path, monkeypatch):
+    fake_job = JobListing(
+        external_id="custom:mtn.ng",
+        title="Telecom Engineering Intern",
+        company="MTN Nigeria",
+        location="Lagos",
+        url="https://www.mtn.ng/careers/",
+        source="custom_url",
+        description="Looking for Electrical/Telecom Engineering Intern.",
+        contact_email="",
+    )
+    monkeypatch.setattr("src.pipeline.discover_all_jobs", lambda **kwargs: ([fake_job], []))
+    monkeypatch.setattr("src.pipeline.TAILORED_CVS_DIR", tmp_path / "cvs")
+
+    mock_ai = MagicMock()
+    mock_ai.evaluate_and_tailor.return_value = _make_audit(score=88, hard_pass=True, rec="AUTO-APPLY", ats_score=89)
+
+    db = ApplicationDB(db_path=tmp_path / "draft_self.db")
+    summary = run_pipeline(
+        profile={"full_name": "Test Student", "email": "student@example.com", "master_cv_text": "Engineering", "keywords": ["intern"]},
+        settings=Settings(),
+        dry_run=True,
+        delivery_mode="draft_to_self",
+        db=db,
+        ai_engine=mock_ai,
+    )
+    assert summary.matched == 1
+    assert summary.sent == 1
+    rows = db.list_applications()
+    assert rows[0]["status"] == "dry_run"
+
+
+def test_pre_filter_enforces_internships_only_and_work_mode():
+    full_time_job = JobListing(
+        external_id="remotive:99",
+        title="Backend Engineer",
+        company="Acme",
+        location="Remote",
+        url="https://remotive.com/99",
+        source="remotive",
+        description="Full-time backend role building APIs.",
+    )
+    ok, reason = passes_pre_filter(full_time_job, {"work_mode": "Any"})
+    assert not ok
+    assert "Not an internship" in reason
+
+    onsite_intern = JobListing(
+        external_id="remotive:100",
+        title="Software Engineering Intern",
+        company="Acme",
+        location="London",
+        url="https://remotive.com/100",
+        source="remotive",
+        description="Summer 2027 internship. This is an onsite only role in London.",
+    )
+    ok_remote, reason_remote = passes_pre_filter(onsite_intern, {"work_mode": "Remote"})
+    assert not ok_remote
+    assert "Onsite-only" in reason_remote
+
+    ok_any, _ = passes_pre_filter(onsite_intern, {"work_mode": "Any (Remote, Hybrid, or Onsite)"})
+    assert ok_any
+
+
+def test_public_template_has_no_personal_data_and_sessions_are_isolated():
+    template = load_profile()
+    assert template.get("email", "") == ""
+    assert template.get("master_cv_text", "") == ""
+
+    db1, cvs1 = get_session_paths("user_alpha")
+    db2, cvs2 = get_session_paths("user_beta")
+    assert db1 != db2
+    assert cvs1 != cvs2
+
+
+def test_search_live_web_internships_parses_rss(monkeypatch):
+    sample_rss = """<?xml version="1.0" encoding="utf-8" ?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Embedded Systems Summer Intern - Arm UK</title>
+        <link>https://careers.arm.com/job/embedded-intern</link>
+        <description>Summer 2027 embedded C and STM32 internship in Cambridge.</description>
+      </item>
+    </channel></rss>"""
+
+    class FakeResp:
+        text = sample_rss
+        def raise_for_status(self): pass
+
+    monkeypatch.setattr("src.job_discovery.requests.get", lambda *a, **kw: FakeResp())
+    results = search_live_web_internships(["embedded"], region="uk")
+    assert len(results) == 1
+    assert results[0].source == "live_web"
+    assert "Arm" in results[0].title
+
+
+def test_gemini_schema_has_no_additional_properties():
+    schema_str = json.dumps(FullApplicationAudit.model_json_schema())
+    assert "additionalProperties" not in schema_str
+
+
+def test_pipeline_runs_without_api_key_using_local_fallback(tmp_path: Path, monkeypatch):
+    fake_job = JobListing(
+        external_id="live:arm",
+        title="Embedded Systems Intern",
+        company="Arm",
+        location="Cambridge, UK",
+        url="https://careers.arm.com/intern",
+        source="live_web",
+        description="Looking for an intern with Python, C, STM32, and PCB KiCad skills.",
+        contact_email="careers@arm.example",
+    )
+    monkeypatch.setattr("src.pipeline.discover_all_jobs", lambda **kwargs: ([fake_job], []))
+    db = ApplicationDB(db_path=tmp_path / "nokey.db")
+    summary = run_pipeline(
+        profile={
+            "full_name": "Akinyemi Fiyinfoluwa",
+            "email": "fiyin@example.com",
+            "master_cv_text": "Built STM32 and KiCad PCB telemetry with Python and Embedded C.",
+            "keywords": ["embedded", "stm32", "python", "kicad"],
+        },
+        settings=Settings(gemini_api_key=""),
+        min_match_score=60,
+        dry_run=True,
+        delivery_mode="draft_only",
+        db=db,
+        output_dir=tmp_path / "cvs",
+    )
+    assert summary.failed == 0
+    assert summary.matched == 1
+    rows = db.list_applications()
+    assert len(rows) == 1
+    assert Path(rows[0]["cv_pdf_path"]).exists()
+    assert rows[0]["ats_pass_score"] >= 60
+
+
+def test_pipeline_falls_back_when_gemini_raises(tmp_path: Path, monkeypatch):
+    fake_job = JobListing(
+        external_id="live:dyson",
+        title="Hardware Engineering Intern",
+        company="Dyson",
+        location="UK",
+        url="https://careers.dyson.com/intern",
+        source="live_web",
+        description="Embedded C, PCB, and Python testing intern.",
+    )
+    monkeypatch.setattr("src.pipeline.discover_all_jobs", lambda **kwargs: ([fake_job], []))
+
+    failing_ai = MagicMock()
+    failing_ai.evaluate_and_tailor.side_effect = RuntimeError("API key invalid")
+
+    db = ApplicationDB(db_path=tmp_path / "fail_ai.db")
+    summary = run_pipeline(
+        profile={
+            "full_name": "Test User",
+            "master_cv_text": "Embedded C, PCB, Python projects.",
+            "keywords": ["pcb", "python"],
+        },
+        settings=Settings(gemini_api_key="bad-key"),
+        min_match_score=50,
+        delivery_mode="draft_only",
+        db=db,
+        output_dir=tmp_path / "cvs",
+        ai_engine=failing_ai,
+    )
+    assert summary.failed == 0
+    assert summary.matched == 1
+    assert len(db.list_applications()) == 1
+
+
+def test_conditional_gpa_only_when_company_requests():
+    from src.ai_engine import local_evaluate_and_tailor
+
+    profile = {
+        "full_name": "Test Student",
+        "grad_year": "B.Eng. EEE (2028)",
+        "cgpa": "4.70 / 5.00",
+        "master_cv_text": "Embedded C, Python, Power Electronics",
+        "keywords": ["embedded", "python"],
+    }
+    chevron_job = JobListing(
+        external_id="ng:chevron",
+        title="Electrical Engineering Intern",
+        company="Chevron Nigeria",
+        location="Lagos",
+        url="https://nigeria.chevron.com/careers",
+        source="custom_url",
+        description="Minimum CGPA of 3.5/5.0 required. Attach academic transcript.",
+    )
+    other_job = JobListing(
+        external_id="uk:arm",
+        title="Embedded Intern",
+        company="Arm",
+        location="Cambridge",
+        url="https://careers.arm.com/",
+        source="custom_url",
+        description="Looking for Embedded C and Python skills.",
+    )
+    res_chevron = local_evaluate_and_tailor(profile, "Embedded C Python", chevron_job)
+    res_other = local_evaluate_and_tailor(profile, "Embedded C Python", other_job)
+    assert res_chevron.gpa_requested is True
+    assert "4.70 / 5.00" in res_chevron.tailored_cv.education
+    assert res_other.gpa_requested is False
+    assert "4.70 / 5.00" not in res_other.tailored_cv.education
+    assert len(load_company_urls(region="nigeria")) >= 60
+
+
+def test_duration_filter_allows_up_to_6_months_for_3_month_summer():
+    prof_3m = {"internship_duration": "Summer 2027 (3 months / 10-12 weeks)", "work_mode": "Any"}
+
+    up_to_6m = JobListing(
+        external_id="j:1",
+        title="Hardware Engineering Intern",
+        company="Arm",
+        location="UK",
+        url="https://careers.arm.com",
+        source="remotive",
+        description="Summer internship, duration 3-6 months (up to 6 months).",
+    )
+    ok_6m, _ = passes_pre_filter(up_to_6m, prof_3m)
+    assert ok_6m is True
+
+    strict_12m = JobListing(
+        external_id="j:2",
+        title="Engineering Intern",
+        company="Bosch",
+        location="UK",
+        url="https://bosch.de",
+        source="remotive",
+        description="12-month placement / Year in Industry for engineering students.",
+    )
+    ok_12m, reason_12m = passes_pre_filter(strict_12m, prof_3m)
+    assert ok_12m is False
+    assert "12-month" in reason_12m
+
+    min_6m = JobListing(
+        external_id="j:3",
+        title="Software Intern",
+        company="SAP",
+        location="Germany",
+        url="https://sap.com",
+        source="remotive",
+        description="Minimum 6 months internship required.",
+    )
+    ok_min6, _ = passes_pre_filter(min_6m, prof_3m)
+    assert ok_min6 is False
+
+
+def test_analytics_db_tracks_unique_visitors_and_runs_without_pii(tmp_path: Path):
+    from src.analytics import AnalyticsDB
+
+    adb = AnalyticsDB(db_path=tmp_path / "analytics.db")
+    adb.record_visit("sess_1")
+    adb.record_visit("sess_1")
+    adb.record_visit("sess_2")
+    adb.record_run(
+        session_id="sess_1",
+        region="nigeria",
+        duration="Summer 2027 (3 months / 10-12 weeks)",
+        work_mode="Any",
+        discovered=42,
+        matched=5,
+        hold_review=2,
+    )
+    summary = adb.get_summary()
+    assert summary["unique_visitors"] == 2
+    assert summary["total_visits"] == 3
+    assert summary["total_runs"] == 1
+    assert summary["total_discovered"] == 42
+    assert summary["regions"][0]["region"] == "nigeria"
