@@ -192,6 +192,13 @@ def run_pipeline(
     candidate_context = build_candidate_context(profile)
     company_urls = load_company_urls(region=region, include_startups=include_startups) if (use_custom_urls or include_startups) else []
 
+    existing_rows = db.list_applications(limit=1000)
+    seen_domains = {
+        r["external_id"].split(":", 1)[1].lower()
+        for r in existing_rows
+        if r.get("external_id", "").startswith("custom:")
+    }
+
     log(f"Searching internships ({region}) with keywords: {', '.join(kw)}...")
     jobs, warnings = discover_all_jobs(
         keywords=kw,
@@ -199,6 +206,7 @@ def run_pipeline(
         company_urls=company_urls,
         region=region,
         max_custom_urls=max_custom_urls,
+        exclude_domains=seen_domains,
         use_remotive=eff_remotive,
         use_arbeitnow=eff_arbeitnow,
         use_ats=use_ats,
@@ -329,11 +337,17 @@ def run_pipeline(
         )
 
         if not is_auto_apply:
-            # Human-in-the-loop gate: never auto-send HOLD roles
-            summary.hold_review += 1
-            status = "hold_review"
-            note = f"HOLD ({audit.interview_probability}): {audit.reasoning}"
-            log(f"  [HOLD / REVIEW] Score {audit.match_score}% | ATS {tailored_cv.ats_pass_score}% | {audit.interview_probability}")
+            # Strict noise filter: discard ultra-low-fit roles (< 50%) so results stay high quality
+            if audit.match_score < 50:
+                summary.skipped += 1
+                status = "skipped"
+                note = f"Low fit ({audit.match_score}% < 50%): {audit.reasoning}"
+            else:
+                # Human-in-the-loop gate: never auto-send HOLD roles
+                summary.hold_review += 1
+                status = "hold_review"
+                note = f"HOLD ({audit.interview_probability}): {audit.reasoning}"
+                log(f"  [HOLD / REVIEW] Score {audit.match_score}% | ATS {tailored_cv.ats_pass_score}% | {audit.interview_probability}")
         else:
             summary.matched += 1
             log(f"  [AUTO-APPLY] Score {audit.match_score}% | ATS {tailored_cv.ats_pass_score}% | {audit.interview_probability}")

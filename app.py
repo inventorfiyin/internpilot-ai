@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hmac
+import html
 import json
 import shutil
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import quote
@@ -54,6 +56,7 @@ REGION_MAP = {
     "Japan": "japan",
     "Australia": "australia",
     "Europe & Nordic (France, Sweden, Ireland, Denmark)": "europe_global",
+    "United States (Only if you have US work authorization)": "usa",
 }
 
 DURATION_OPTIONS = [
@@ -215,14 +218,19 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
     rank_badge = f"<span class='badge badge-auto'>🏆 #{rank_num} Best Fit</span>" if rank_num == 1 else (f"<span class='badge badge-ats'>#{rank_num}</span>" if rank_num else "")
 
     with st.container(border=True):
+        safe_title = html.escape(str(app.get("title", "")))
+        safe_company = html.escape(str(app.get("company", "")))
+        safe_rec = html.escape(str(rec))
+        safe_status = html.escape(str(status_label))
         gpa_badge = "<span class='badge badge-gpa'>🎓 GPA/Result Requested</span>" if audit.get("gpa_requested") else ""
+        rank_badge_safe = f"<span class='badge badge-auto'>🏆 #{rank_num} Best Fit</span>" if rank_num == 1 else (f"<span class='badge badge-ats'>#{rank_num}</span>" if rank_num else "")
         st.markdown(
-            f"{rank_badge}"
-            f"<span class='badge {badge_cls}'>{rec}</span>"
-            f"<span class='badge badge-ats'>ATS Pass: {ats_score}%</span>"
-            f"<span class='badge badge-ats'>{status_label}</span>"
+            f"{rank_badge_safe}"
+            f"<span class='badge {badge_cls}'>{safe_rec}</span>"
+            f"<span class='badge badge-ats'>ATS Pass: {int(ats_score)}%</span>"
+            f"<span class='badge badge-ats'>{safe_status}</span>"
             f"{gpa_badge}"
-            f"<br><strong>{app['title']}</strong> @ <strong>{app['company']}</strong> — Match: <strong>{app['match_score']}%</strong>",
+            f"<br><strong>{safe_title}</strong> @ <strong>{safe_company}</strong> — Match: <strong>{int(app.get('match_score') or 0)}%</strong>",
             unsafe_allow_html=True,
         )
         st.caption(
@@ -332,12 +340,20 @@ _inject_theme_css(theme_mode)
 
 server_settings = Settings()
 analytics = AnalyticsDB()
-page_param = st.query_params.get("page", "")
+portal_param = st.query_params.get("portal", "")
 
 # ==============================================================================
-# SEPARATE OWNER TRAFFIC ROUTE (?page=admin) — Hidden from public users
+# HIDDEN OWNER TRAFFIC ROUTE (?portal=<ADMIN_ROUTE_KEY>)
+# Never advertised in public UI; invalid/missing keys silently show public app.
 # ==============================================================================
-if page_param == "admin":
+is_valid_admin_route = bool(
+    server_settings.admin_route_key
+    and server_settings.admin_password
+    and server_settings.admin_username
+    and portal_param
+    and hmac.compare_digest(portal_param, server_settings.admin_route_key)
+)
+if is_valid_admin_route:
     st.markdown(
         """
         <div class="glass-hero">
@@ -348,8 +364,10 @@ if page_param == "admin":
         unsafe_allow_html=True,
     )
 
-    if not server_settings.admin_password:
-        st.error("`ADMIN_PASSWORD` is not configured in `.env` or environment secrets.")
+    lock_until = st.session_state.get("admin_lock_until", 0.0)
+    if time.time() < lock_until:
+        remaining = int(lock_until - time.time())
+        st.error(f"Too many failed attempts. Try again in {remaining}s.")
         st.stop()
 
     if not st.session_state.get("is_admin"):
@@ -361,9 +379,16 @@ if page_param == "admin":
                 ok_pass = hmac.compare_digest(p_in, server_settings.admin_password)
                 if ok_user and ok_pass:
                     st.session_state["is_admin"] = True
+                    st.session_state["admin_fails"] = 0
                     st.rerun()
                 else:
-                    st.error("Invalid username or password.")
+                    fails = st.session_state.get("admin_fails", 0) + 1
+                    st.session_state["admin_fails"] = fails
+                    if fails >= 5:
+                        st.session_state["admin_lock_until"] = time.time() + 300
+                        st.error("Too many failed attempts. Locked for 5 minutes.")
+                    else:
+                        st.error("Invalid credentials.")
         st.stop()
 
     traffic = analytics.get_summary()
@@ -479,8 +504,6 @@ with st.sidebar:
     )
     st.session_state["gemini_key"] = user_gemini_key
     effective_gemini_key = user_gemini_key or server_settings.gemini_api_key
-    if not user_gemini_key and server_settings.gemini_api_key:
-        st.caption("✅ Host Gemini key active (hidden).")
 
     if st.button("Test Gemini Connection", use_container_width=True):
         if not effective_gemini_key:
@@ -543,19 +566,22 @@ tab_setup, tab_run, tab_tracker = st.tabs([
 with tab_setup:
     st.subheader("Upload Your CV & Pick Internship Preferences")
 
-    uploaded_pdf = st.file_uploader("Upload your CV (PDF) — extracts text automatically", type=["pdf"])
+    uploaded_pdf = st.file_uploader("Upload your CV (PDF, max 5 MB) — extracts text automatically", type=["pdf"])
     if uploaded_pdf is not None:
-        try:
-            extracted = extract_text_from_pdf(uploaded_pdf.read())
-            if extracted:
-                profile["master_cv_text"] = extracted
-                detected_domain, detected_kws = extract_cv_keywords_and_domain(extracted)
-                profile["keywords"] = detected_kws
-                st.success(f"Extracted CV ({len(extracted)} chars) and auto-detected field: **{detected_domain}** ({', '.join(detected_kws[:6])}). Click **Save** below.")
-            else:
-                st.warning("No text found in PDF. Please paste your CV text below.")
-        except Exception:
-            st.error("Could not read that PDF. Please paste your CV text below.")
+        if uploaded_pdf.size > 5 * 1024 * 1024:
+            st.error("PDF file is too large (max 5 MB).")
+        else:
+            try:
+                extracted = extract_text_from_pdf(uploaded_pdf.read())
+                if extracted:
+                    profile["master_cv_text"] = extracted
+                    detected_domain, detected_kws = extract_cv_keywords_and_domain(extracted)
+                    profile["keywords"] = detected_kws
+                    st.success(f"Extracted CV ({len(extracted)} chars) and auto-detected field: **{detected_domain}** ({', '.join(detected_kws[:6])}). Click **Save** below.")
+                else:
+                    st.warning("No text found in PDF. Please paste your CV text below.")
+            except Exception:
+                st.error("Could not read that PDF. Please paste your CV text below.")
 
     track_choice = st.selectbox("What type of internship do you want?", list(JOB_TRACKS.keys()), index=0)
 

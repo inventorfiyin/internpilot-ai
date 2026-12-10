@@ -34,8 +34,9 @@ class Settings:
     rapidapi_jsearch_key: str = field(default_factory=lambda: os.getenv("RAPIDAPI_JSEARCH_KEY", ""))
     adzuna_app_id: str = field(default_factory=lambda: os.getenv("ADZUNA_APP_ID", ""))
     adzuna_app_key: str = field(default_factory=lambda: os.getenv("ADZUNA_APP_KEY", ""))
-    admin_username: str = field(default_factory=lambda: os.getenv("ADMIN_USERNAME", "fiyin"))
+    admin_username: str = field(default_factory=lambda: os.getenv("ADMIN_USERNAME", ""))
     admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
+    admin_route_key: str = field(default_factory=lambda: os.getenv("ADMIN_ROUTE_KEY", ""))
 
 
 def ensure_dirs() -> None:

@@ -79,6 +79,10 @@ def fetch_portfolio_summary(portfolio_url: str, max_chars: int = 4000, timeout: 
         return ""
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or "").lower()
+    if not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.startswith(("10.", "192.168.", "169.254.")):
+        raise ValueError("Invalid portfolio URL.")
 
     resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=timeout)
     resp.raise_for_status()

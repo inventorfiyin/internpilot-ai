@@ -591,3 +591,17 @@ def test_summer_blocks_jan_june_no_usa_and_2500_plus_companies():
 
     all_urls = load_company_urls(region="All", include_startups=True)
     assert len(all_urls) >= 2500
+
+
+def test_security_ssrf_strict_score_and_no_hardcoded_secrets():
+    from src.job_discovery import _is_safe_public_url
+
+    assert not _is_safe_public_url("http://127.0.0.1:8080/admin")
+    assert not _is_safe_public_url("http://169.254.169.254/latest/meta-data")
+    assert not _is_safe_public_url("file:///etc/passwd")
+    assert _is_safe_public_url("https://careers.arm.com/")
+
+    cfg_src = Path("src/config.py").read_text(encoding="utf-8")
+    app_src = Path("app.py").read_text(encoding="utf-8")
+    assert "123456789" not in cfg_src and "123456789" not in app_src
+    assert "Fiyin#Ops2027" not in cfg_src and "Fiyin#Ops2027" not in app_src

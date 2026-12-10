@@ -310,13 +310,29 @@ def search_ats_boards(
     return results
 
 
-def crawl_custom_company_url(url: str, timeout: int = 5) -> JobListing | None:
+def _is_safe_public_url(url: str) -> bool:
+    """Block SSRF targets (localhost, private IPs, non-http schemes)."""
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").lower()
+        if not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.startswith(("10.", "192.168.", "169.254.", "172.16.")):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def crawl_custom_company_url(url: str, timeout: int = 4) -> JobListing | None:
     """Fast-crawl a company career/contact URL and extract contact email and direct intern link."""
     clean_url = url.strip()
     if not clean_url:
         return None
     if not clean_url.startswith(("http://", "https://")):
         clean_url = "https://" + clean_url
+    if not _is_safe_public_url(clean_url):
+        return None
 
     resp = requests.get(clean_url, headers={"User-Agent": USER_AGENT}, timeout=timeout)
     resp.raise_for_status()
@@ -472,6 +488,7 @@ def discover_all_jobs(
     company_urls: list[str] | None = None,
     region: str = "All",
     max_custom_urls: int = 15,
+    exclude_domains: set[str] | None = None,
     use_remotive: bool = True,
     use_arbeitnow: bool = True,
     use_ats: bool = True,
@@ -508,7 +525,12 @@ def discover_all_jobs(
                 warnings.append(f"{name} error: {exc}")
 
     if use_custom_urls and company_urls:
-        shuffled = list(company_urls)
+        excluded = exclude_domains or set()
+        fresh_urls = [
+            u for u in company_urls
+            if urlparse(u).netloc.replace("www.", "").lower() not in excluded
+        ]
+        shuffled = fresh_urls if fresh_urls else list(company_urls)
         random.shuffle(shuffled)
         urls_to_scan = shuffled[:max_custom_urls]
         with ThreadPoolExecutor(max_workers=24) as pool:
