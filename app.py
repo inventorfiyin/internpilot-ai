@@ -591,8 +591,8 @@ if not st.session_state.get("accepted_terms"):
         st.markdown(
             """
             Before using **InternPilot AI**, please review and accept how your data is handled:
-            - **Your CV, Email & API Keys Stay Private:** Your uploaded CV, contact info, generated PDFs, and API keys are stored **only in your isolated temporary session** and are never shared with other users or sold to third parties.
-            - **Anonymous Usage Analytics Only:** With your consent, we record anonymous aggregate counters (a one-way hashed session ID, page visits, selected region/duration/work mode, and job counts) to monitor service traffic. **We never log your name, CV text, email address, or API keys.**
+            - **Your CV, Email & API Keys Stay Private:** Your uploaded CV, email address, phone number, generated PDFs, and API keys are stored **only in your isolated temporary session** and are never logged, shared with other users, or sold.
+            - **Usage & Name Analytics (With Your Consent):** When you run the bot, we log the **Display Name** you entered alongside aggregate usage metrics (hashed session ID, page visits, selected region/duration/work mode, and job counts) in the owner's private analytics dashboard so the owner can see who is using the service and monitor traffic. **We never log your CV text, email address, phone number, or API keys.**
             - **User Responsibility:** You are responsible for reviewing tailored CVs and application emails before sending, and for complying with third-party job portal terms.
             - **No Guarantee:** ATS pass estimates and interview odds are advisory estimates only and do not guarantee employment.
             """
@@ -903,6 +903,7 @@ with tab_run:
                 discovered=summary.discovered,
                 matched=summary.matched,
                 hold_review=summary.hold_review,
+                user_name=profile.get("full_name", ""),
             )
         except Exception:
             pass

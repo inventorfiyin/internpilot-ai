@@ -35,6 +35,7 @@ class AnalyticsDB:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     session_hash TEXT NOT NULL,
                     event_type TEXT NOT NULL,
+                    user_name TEXT DEFAULT '',
                     region TEXT DEFAULT '',
                     duration TEXT DEFAULT '',
                     work_mode TEXT DEFAULT '',
@@ -46,6 +47,9 @@ class AnalyticsDB:
                 )
                 """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(traffic_events)").fetchall()}
+            if "user_name" not in cols:
+                conn.execute("ALTER TABLE traffic_events ADD COLUMN user_name TEXT DEFAULT ''")
 
     def record_visit(self, session_id: str) -> None:
         now = datetime.now(timezone.utc)
@@ -67,18 +71,21 @@ class AnalyticsDB:
         discovered: int,
         matched: int,
         hold_review: int,
+        user_name: str = "",
     ) -> None:
         now = datetime.now(timezone.utc)
+        safe_name = (user_name or "").strip()[:80]
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO traffic_events (
-                    session_hash, event_type, region, duration, work_mode,
+                    session_hash, event_type, user_name, region, duration, work_mode,
                     discovered, matched, hold_review, created_at, day
-                ) VALUES (?, 'bot_run', ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, 'bot_run', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     _hash_session(session_id),
+                    safe_name,
                     region,
                     duration,
                     work_mode,
@@ -129,7 +136,7 @@ class AnalyticsDB:
 
             recent_rows = conn.execute(
                 """
-                SELECT created_at, event_type, region, duration, work_mode, discovered, matched, hold_review
+                SELECT created_at, event_type, user_name, region, duration, work_mode, discovered, matched, hold_review
                 FROM traffic_events
                 ORDER BY id DESC
                 LIMIT 25

@@ -481,6 +481,7 @@ def test_analytics_db_tracks_unique_visitors_and_runs_without_pii(tmp_path: Path
         discovered=42,
         matched=5,
         hold_review=2,
+        user_name="Chinedu Okafor",
     )
     summary = adb.get_summary()
     assert summary["unique_visitors"] == 2
@@ -488,6 +489,7 @@ def test_analytics_db_tracks_unique_visitors_and_runs_without_pii(tmp_path: Path
     assert summary["total_runs"] == 1
     assert summary["total_discovered"] == 42
     assert summary["regions"][0]["region"] == "nigeria"
+    assert summary["recent"][0]["user_name"] == "Chinedu Okafor"
 
 
 def test_undergraduate_filter_rejects_graduate_nysc_and_unrelated_keywords():
