@@ -221,6 +221,12 @@ COMMON_TECH_TERMS = [
 ]
 
 
+def _contains_term(text: str, term: str) -> bool:
+    """Match whole term/token so 'c' does not match 'careers' and 'r' does not match 'work'."""
+    import re as _re
+    return bool(_re.search(rf"(?<!\w){_re.escape(term)}(?!\w)", text))
+
+
 def local_evaluate_and_tailor(
     profile: dict,
     candidate_context: str,
@@ -232,22 +238,22 @@ def local_evaluate_and_tailor(
     jd_lower = f"{job.title} {job.description}".lower()
     user_kws = [k.strip().lower() for k in profile.get("keywords", []) if k.strip()]
 
-    jd_terms = [t for t in COMMON_TECH_TERMS if t in jd_lower]
+    jd_terms = [t for t in COMMON_TECH_TERMS if _contains_term(jd_lower, t)]
     for k in user_kws:
-        if k in jd_lower and k not in jd_terms:
+        if _contains_term(jd_lower, k) and k not in jd_terms:
             jd_terms.append(k)
 
-    matched = [t for t in jd_terms if t in cv_lower]
-    missing = [t for t in jd_terms if t not in cv_lower]
+    matched = [t for t in jd_terms if _contains_term(cv_lower, t)]
+    missing = [t for t in jd_terms if not _contains_term(cv_lower, t)]
 
-    if jd_terms:
+    if jd_terms and not (job.source == "custom_url" and len(job.description) < 350):
         ratio = len(matched) / len(jd_terms)
         score = min(95, max(35, int(35 + ratio * 60)))
     elif job.source == "custom_url":
         # Sparse/JS-rendered company career page (e.g. React SPA): give fair cold-outreach baseline
         score = 65
     else:
-        kw_hits = sum(1 for k in user_kws if k in cv_lower)
+        kw_hits = sum(1 for k in user_kws if _contains_term(cv_lower, k))
         score = min(85, 55 + kw_hits * 5)
 
     ats_score = min(96, max(45, score + 4))
