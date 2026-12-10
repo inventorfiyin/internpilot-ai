@@ -28,7 +28,6 @@ https://www.daystar-power.com/careers/
 https://www.arnergy.com/careers/
 https://www.auxano.solar/careers/
 https://www.rensource.energy/careers
-https://www.softcom.ng/careers/
 https://www.seamfix.com/careers/
 https://www.terragon.group/careers/
 https://www.vatebra.com/careers/
@@ -69,7 +68,7 @@ https://www.chippercash.com/careers
 https://www.eversend.co/careers
 https://www.lemfi.com/careers
 https://www.grey.co/careers
-https://www.geegpay.africa/careers
+https://www.raenest.com/
 https://www.raiz.app/careers
 https://www.accrue.cash/careers
 https://www.anchor.dev/careers
@@ -112,7 +111,7 @@ https://www.palmPay.com/careers
 https://www.vertofx.com/careers
 https://www.leatherback.co/careers
 https://www.sendwave.com/careers
-https://www.worldremit.com/en/about-us/careers
+https://www.worldremit.com/en/careers
 https://www.nala.com/careers
 https://www.zeepay.com/careers
 https://www.wave.com/en/careers/
@@ -536,7 +535,6 @@ https://www.universitypressplc.com/careers
 https://www.fidson.com/careers/
 https://www.may-baker.com/careers/
 https://www.emzorpharma.com/careers/
-https://www.neimethplc.com/careers
 https://www.swisspharmanigeria.com/careers
 https://www.notore.com/careers/
 https://www.indoramaeleme.com/careers
@@ -566,12 +564,12 @@ https://www.vetiva.com/careers
 https://www.pwc.com/ng/en/careers.html
 https://www.deloitte.com/ng/en/careers.html
 https://kpmg.com/ng/en/home/careers.html
-https://www.ey.com/en_ng/careers
+https://www.ey.com/en_gl/careers
 https://www.mckinsey.com/ng/careers
-https://www.bcg.com/offices/lagos/careers
+https://www.bcg.com/careers
 https://www.undp.org/nigeria/jobs
 https://www.unicef.org/nigeria/careers
-https://www.who.int/nigeria/careers
+https://www.who.int/careers
 https://www.afdb.org/en/about-us/careers
 https://www.ecowas.int/careers/
 https://www.chathamhouse.org/about-us/jobs
@@ -591,7 +589,7 @@ https://www.ventureplatform.com/careers
 https://www.microtraction.com/careers
 https://www.ingressive.co/careers
 https://www.payhippo.ng/careers
-https://www.shuttlers.africa/careers
+https://www.shuttlers.co/
 https://www.treepz.com/ng/careers
 https://www.vbank.ng/careers
 https://www.rubies.ng/careers

@@ -16,7 +16,12 @@ from bs4 import BeautifulSoup
 
 from src.config import ATS_COMPANIES_PATH, Settings
 
-USER_AGENT = "Mozilla/5.0 (compatible; InternshipApplyBot/1.0)"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+BROWSER_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 IGNORED_EMAIL_DOMAINS = {
     "example.com", "sentry.io", "wixpress.com", "w3.org", "schema.org",
@@ -324,8 +329,8 @@ def _is_safe_public_url(url: str) -> bool:
         return False
 
 
-def crawl_custom_company_url(url: str, timeout: int = 4) -> JobListing | None:
-    """Fast-crawl a company career/contact URL and extract contact email and direct intern link."""
+def crawl_custom_company_url(url: str, timeout: int = 5) -> JobListing | None:
+    """Fast-crawl a company career/contact URL with automatic root-domain fallback on 403/404."""
     clean_url = url.strip()
     if not clean_url:
         return None
@@ -334,7 +339,17 @@ def crawl_custom_company_url(url: str, timeout: int = 4) -> JobListing | None:
     if not _is_safe_public_url(clean_url):
         return None
 
-    resp = requests.get(clean_url, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+    resp = requests.get(clean_url, headers=BROWSER_HEADERS, timeout=timeout, allow_redirects=True)
+    if resp.status_code in (403, 404, 500):
+        # Fall back to the final host's root homepage if /careers or /jobs path moved or returned 403/404
+        final_parsed = urlparse(resp.url or clean_url)
+        root_url = f"{final_parsed.scheme}://{final_parsed.netloc}/"
+        if root_url != clean_url and _is_safe_public_url(root_url):
+            root_resp = requests.get(root_url, headers=BROWSER_HEADERS, timeout=timeout, allow_redirects=True)
+            if root_resp.status_code == 200:
+                resp = root_resp
+                clean_url = root_url
+
     resp.raise_for_status()
     html = resp.text
     emails = extract_emails_from_html(html)
@@ -365,7 +380,7 @@ def crawl_custom_company_url(url: str, timeout: int = 4) -> JobListing | None:
             sublinks.append(f"https://{base_netloc}/contact")
         for sub in sublinks:
             try:
-                sub_resp = requests.get(sub, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+                sub_resp = requests.get(sub, headers=BROWSER_HEADERS, timeout=timeout)
                 if sub_resp.status_code == 200:
                     emails.extend(extract_emails_from_html(sub_resp.text))
                     if emails:
