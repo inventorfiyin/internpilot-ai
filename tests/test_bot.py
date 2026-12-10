@@ -623,3 +623,73 @@ def test_strict_single_country_blocks_other_locations():
     ok_ng, reason = passes_pre_filter(uk_job, prof, keywords=["embedded"], region="nigeria")
     assert not ok_ng
     assert "nigeria" in reason.lower()
+
+
+def test_proof_all_security_and_ux_fixes(tmp_path: Path, monkeypatch):
+    import smtplib
+    from src.analytics import AnalyticsDB
+    from src.emailer import _clean_header, send_application_email
+    from src.ai_engine import local_evaluate_and_tailor
+
+    # 1. SMTP SSRF blocked (127.0.0.1 rejected before any socket opens)
+    ok_ssrf, msg_ssrf = send_application_email(
+        Settings(smtp_host="127.0.0.1", smtp_user="u@gmail.com", smtp_password="pw"),
+        to_email="hr@company.com",
+        subject="Test",
+        body="Body",
+        dry_run=False,
+    )
+    assert not ok_ssrf and "Unsupported SMTP host" in msg_ssrf
+
+    # 2. SMTP Auth Error returns friendly error, no unhandled exception
+    class FakeSMTP:
+        def __init__(self, *a, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def starttls(self): pass
+        def login(self, u, p): raise smtplib.SMTPAuthenticationError(535, b"Bad credentials")
+
+    monkeypatch.setattr("src.emailer.smtplib.SMTP", FakeSMTP)
+    ok_auth, msg_auth = send_application_email(
+        Settings(smtp_host="smtp.gmail.com", smtp_user="u@gmail.com", smtp_password="wrong"),
+        to_email="hr@company.com",
+        subject="Test",
+        body="Body",
+        dry_run=False,
+        delay_seconds=0,
+    )
+    assert not ok_auth and "Authentication failed" in msg_auth
+
+    # 3. Header injection stripped
+    assert "\r" not in _clean_header("Hi\r\nBcc: evil@x.com")
+    assert "\n" not in _clean_header("Hi\r\nBcc: evil@x.com")
+
+    # 4. Server-side admin lockout persists across new instances (incognito-proof)
+    adb1 = AnalyticsDB(db_path=tmp_path / "lock.db")
+    for _ in range(5):
+        adb1.record_admin_failure(max_attempts=5, lock_seconds=300)
+    adb2 = AnalyticsDB(db_path=tmp_path / "lock.db")
+    assert adb2.is_admin_locked() > 0
+    adb2.clear_admin_failures()
+    assert adb2.is_admin_locked() == 0
+
+    # 5. Sparse JS-only custom_url company gets >= 65% cold-outreach score
+    spa_company = JobListing(
+        external_id="custom:chevron.com",
+        title="Careers | Chevron",
+        company="Chevron",
+        location="Nigeria",
+        url="https://nigeria.chevron.com/careers",
+        source="custom_url",
+        description="Enable JavaScript to view careers.",
+    )
+    res_spa = local_evaluate_and_tailor({"keywords": ["embedded"]}, "Embedded", spa_company)
+    assert res_spa.match_score >= 65
+
+    # 6. Send Now updates DB status to 'sent'
+    db = ApplicationDB(db_path=tmp_path / "sent.db")
+    db.upsert_application("x:1", "Intern", "Acme", "Lagos", "https://acme.ng", "custom_url", "", 80, "Good", "draft_saved")
+    db.mark_sent("x:1", "hr@acme.ng")
+    row = db.list_applications()[0]
+    assert row["status"] == "sent"
+    assert row["contact_email"] == "hr@acme.ng"

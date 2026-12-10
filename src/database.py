@@ -119,6 +119,14 @@ class ApplicationDB:
                 ),
             )
 
+    def mark_sent(self, external_id: str, to_email: str) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE applications SET status = 'sent', contact_email = ?, notes = ?, updated_at = ? WHERE external_id = ?",
+                (to_email, f"Sent to {to_email}", now, external_id),
+            )
+
     def list_applications(self, limit: int = 200) -> list[dict]:
         with self._connect() as conn:
             rows = conn.execute(

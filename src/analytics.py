@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -58,6 +59,15 @@ class AnalyticsDB:
                     )
                     """
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_lockout (
+                        id TEXT PRIMARY KEY,
+                        fail_count INTEGER DEFAULT 0,
+                        locked_until DOUBLE PRECISION DEFAULT 0
+                    )
+                    """
+                )
                 conn.commit()
             return
 
@@ -83,6 +93,15 @@ class AnalyticsDB:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(traffic_events)").fetchall()}
             if "user_name" not in cols:
                 conn.execute("ALTER TABLE traffic_events ADD COLUMN user_name TEXT DEFAULT ''")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS admin_lockout (
+                    id TEXT PRIMARY KEY,
+                    fail_count INTEGER DEFAULT 0,
+                    locked_until REAL DEFAULT 0
+                )
+                """
+            )
 
     def record_visit(self, session_id: str) -> None:
         now = datetime.now(timezone.utc)
@@ -254,3 +273,59 @@ class AnalyticsDB:
             "regions": [dict(r) for r in region_rows],
             "recent": [dict(r) for r in recent_rows],
         }
+
+
+    def is_admin_locked(self) -> int:
+        """Return remaining lockout seconds (0 if not locked), shared across all browser sessions."""
+        now = time.time()
+        if self.database_url:
+            with self._connect_pg() as conn:
+                row = conn.execute("SELECT locked_until FROM admin_lockout WHERE id = 'global'").fetchone()
+                if row and row["locked_until"] > now:
+                    return int(row["locked_until"] - now)
+                return 0
+        with self._connect_sqlite() as conn:
+            row = conn.execute("SELECT locked_until FROM admin_lockout WHERE id = 'global'").fetchone()
+            if row and row["locked_until"] > now:
+                return int(row["locked_until"] - now)
+            return 0
+
+    def record_admin_failure(self, max_attempts: int = 5, lock_seconds: int = 300) -> int:
+        """Increment server-side failure count; return remaining lock seconds if locked."""
+        now = time.time()
+        if self.database_url:
+            with self._connect_pg() as conn:
+                row = conn.execute("SELECT fail_count FROM admin_lockout WHERE id = 'global'").fetchone()
+                fails = (row["fail_count"] if row else 0) + 1
+                locked_until = (now + lock_seconds) if fails >= max_attempts else 0.0
+                conn.execute(
+                    """
+                    INSERT INTO admin_lockout (id, fail_count, locked_until) VALUES ('global', %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET fail_count = EXCLUDED.fail_count, locked_until = EXCLUDED.locked_until
+                    """,
+                    (0 if fails >= max_attempts else fails, locked_until),
+                )
+                conn.commit()
+                return lock_seconds if fails >= max_attempts else 0
+
+        with self._connect_sqlite() as conn:
+            row = conn.execute("SELECT fail_count FROM admin_lockout WHERE id = 'global'").fetchone()
+            fails = (row["fail_count"] if row else 0) + 1
+            locked_until = (now + lock_seconds) if fails >= max_attempts else 0.0
+            conn.execute(
+                """
+                INSERT INTO admin_lockout (id, fail_count, locked_until) VALUES ('global', ?, ?)
+                ON CONFLICT(id) DO UPDATE SET fail_count = excluded.fail_count, locked_until = excluded.locked_until
+                """,
+                (0 if fails >= max_attempts else fails, locked_until),
+            )
+            return lock_seconds if fails >= max_attempts else 0
+
+    def clear_admin_failures(self) -> None:
+        if self.database_url:
+            with self._connect_pg() as conn:
+                conn.execute("DELETE FROM admin_lockout WHERE id = 'global'")
+                conn.commit()
+            return
+        with self._connect_sqlite() as conn:
+            conn.execute("DELETE FROM admin_lockout WHERE id = 'global'")

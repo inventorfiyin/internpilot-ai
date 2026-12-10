@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from dotenv import load_dotenv
@@ -52,6 +54,24 @@ def get_session_paths(session_id: str) -> tuple[Path, Path]:
     cvs_dir = session_dir / "tailored_cvs"
     cvs_dir.mkdir(parents=True, exist_ok=True)
     return session_dir / "applications.db", cvs_dir
+
+
+def cleanup_old_sessions(max_age_hours: int = 24) -> int:
+    """Delete abandoned session directories older than max_age_hours."""
+    sessions_root = DATA_DIR / "sessions"
+    if not sessions_root.exists():
+        return 0
+    cutoff = time.time() - max_age_hours * 3600
+    removed = 0
+    for child in sessions_root.iterdir():
+        if child.is_dir():
+            try:
+                if child.stat().st_mtime < cutoff:
+                    shutil.rmtree(child, ignore_errors=True)
+                    removed += 1
+            except Exception:
+                continue
+    return removed
 
 
 def load_profile(path: Path = PROFILE_PATH) -> dict:

@@ -243,6 +243,9 @@ def local_evaluate_and_tailor(
     if jd_terms:
         ratio = len(matched) / len(jd_terms)
         score = min(95, max(35, int(35 + ratio * 60)))
+    elif job.source == "custom_url":
+        # Sparse/JS-rendered company career page (e.g. React SPA): give fair cold-outreach baseline
+        score = 65
     else:
         kw_hits = sum(1 for k in user_kws if k in cv_lower)
         score = min(85, 55 + kw_hits * 5)

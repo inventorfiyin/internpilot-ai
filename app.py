@@ -16,6 +16,7 @@ from src.analytics import AnalyticsDB
 from src.config import (
     PROFILE_TEMPLATE_PATH,
     Settings,
+    cleanup_old_sessions,
     get_session_paths,
     load_profile,
 )
@@ -317,7 +318,7 @@ def _suggest_domain_email(url: str) -> str:
     return ""
 
 
-def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = None, settings_obj: Settings | None = None) -> None:
+def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = None, settings_obj: Settings | None = None, db_obj: ApplicationDB | None = None) -> None:
     ats_score = int(app.get("ats_pass_score") or 0)
     audit = {}
     if app.get("audit_report_json"):
@@ -403,7 +404,10 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
                     dry_run=False,
                 )
                 if ok:
+                    if db_obj is not None:
+                        db_obj.mark_sent(app["external_id"], target_email.strip())
                     st.success(note)
+                    st.rerun()
                 else:
                     st.error(note)
 
@@ -431,7 +435,7 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
                     st.text_area("Portal Q&A — Technical challenge", value=audit["technical_challenge_answer"], height=90, key=f"{key_prefix}_chal_{app['id']}")
 
 
-def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj: Settings) -> None:
+def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj: Settings, db_obj: ApplicationDB) -> None:
     open_jobs = [a for a in apps_list if a.get("source") != "custom_url"]
     cold_companies = [a for a in apps_list if a.get("source") == "custom_url"]
 
@@ -453,7 +457,7 @@ def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj
     st.subheader("🎯 Top Ranked Open Internships (#1 Best Fit → Down)")
     if open_jobs:
         for idx, app_item in enumerate(open_jobs, start=1):
-            _render_application_card(app_item, key_prefix=f"{key_prefix}_open", rank_num=idx, settings_obj=settings_obj)
+            _render_application_card(app_item, key_prefix=f"{key_prefix}_open", rank_num=idx, settings_obj=settings_obj, db_obj=db_obj)
     else:
         st.info("No direct open internship postings matched your CV keywords in this run — check the Good-Fit Companies for Cold Outreach below!")
 
@@ -461,7 +465,7 @@ def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj
     st.caption("Companies matching your CV's field even if no open internship is currently posted. Review the recipient email, attach your tailored CV, and reach out directly.")
     if cold_companies:
         for idx, comp_item in enumerate(cold_companies, start=1):
-            _render_application_card(comp_item, key_prefix=f"{key_prefix}_cold", rank_num=idx, settings_obj=settings_obj)
+            _render_application_card(comp_item, key_prefix=f"{key_prefix}_cold", rank_num=idx, settings_obj=settings_obj, db_obj=db_obj)
     else:
         st.info("Enable 'Curated Major Companies' or 'Include 500+ Startups' to generate cold-outreach targets in your field.")
 
@@ -497,9 +501,8 @@ if is_valid_admin_route:
         unsafe_allow_html=True,
     )
 
-    lock_until = st.session_state.get("admin_lock_until", 0.0)
-    if time.time() < lock_until:
-        remaining = int(lock_until - time.time())
+    remaining = analytics.is_admin_locked()
+    if remaining > 0:
         st.error(f"Too many failed attempts. Try again in {remaining}s.")
         st.stop()
 
@@ -511,15 +514,13 @@ if is_valid_admin_route:
                 ok_user = hmac.compare_digest(u_in.strip(), server_settings.admin_username)
                 ok_pass = hmac.compare_digest(p_in, server_settings.admin_password)
                 if ok_user and ok_pass:
+                    analytics.clear_admin_failures()
                     st.session_state["is_admin"] = True
-                    st.session_state["admin_fails"] = 0
                     st.rerun()
                 else:
-                    fails = st.session_state.get("admin_fails", 0) + 1
-                    st.session_state["admin_fails"] = fails
-                    if fails >= 5:
-                        st.session_state["admin_lock_until"] = time.time() + 300
-                        st.error("Too many failed attempts. Locked for 5 minutes.")
+                    locked_for = analytics.record_admin_failure(max_attempts=5, lock_seconds=300)
+                    if locked_for > 0:
+                        st.error(f"Too many failed attempts. Locked for {locked_for // 60} minutes.")
                     else:
                         st.error("Invalid credentials.")
         st.stop()
@@ -559,6 +560,7 @@ if is_valid_admin_route:
 # PUBLIC MULTI-USER APP (Isolated Session + Legal Terms & Privacy Gate)
 # ==============================================================================
 if "session_id" not in st.session_state:
+    cleanup_old_sessions(max_age_hours=24)
     st.session_state["session_id"] = uuid.uuid4().hex[:12]
 if "profile" not in st.session_state:
     st.session_state["profile"] = load_profile(PROFILE_TEMPLATE_PATH)
@@ -654,7 +656,11 @@ with st.sidebar:
         st.caption("Skip this if you want 1-click **Gmail Draft** buttons instead.")
         smtp_user = st.text_input("Your Gmail", value=st.session_state.get("smtp_user", ""), placeholder="you@gmail.com")
         smtp_pass = st.text_input("Gmail App Password (16 chars)", value=st.session_state.get("smtp_pass", ""), type="password")
-        smtp_host = st.text_input("SMTP Host", value="smtp.gmail.com")
+        smtp_host = st.selectbox(
+            "Email Provider (Allowlisted)",
+            ["smtp.gmail.com", "smtp.office365.com", "smtp-mail.outlook.com", "smtp.mail.yahoo.com", "smtp.zoho.com"],
+            index=0,
+        )
         smtp_port = st.number_input("SMTP Port", value=587, step=1)
         st.session_state["smtp_user"] = smtp_user
         st.session_state["smtp_pass"] = smtp_pass
@@ -762,6 +768,9 @@ with tab_setup:
         )
 
         if st.form_submit_button("Save My Profile & Preferences", type="primary"):
+            parsed_kws = [k.strip() for k in keywords_input.split(",") if k.strip()]
+            if (not track_kw and master_cv_text.strip()) and (not parsed_kws or parsed_kws == ["intern"]):
+                _, parsed_kws = extract_cv_keywords_and_domain(master_cv_text)
             profile.update(
                 {
                     "full_name": full_name.strip(),
@@ -775,11 +784,11 @@ with tab_setup:
                     "github_username": github_username.strip(),
                     "portfolio_url": portfolio_url.strip(),
                     "linkedin_url": linkedin_url.strip(),
-                    "keywords": [k.strip() for k in keywords_input.split(",") if k.strip()],
+                    "keywords": parsed_kws,
                     "master_cv_text": master_cv_text.strip(),
                 }
             )
-            st.success("Saved! Go to **2️⃣ Search & Apply**.")
+            st.success(f"Saved! Active keywords: {', '.join(parsed_kws[:6])}. Go to **2️⃣ Search & Apply**.")
 
     b1, b2 = st.columns(2)
     with b1:
@@ -919,7 +928,7 @@ with tab_run:
 
         recent_apps = [a for a in db.list_applications(limit=40) if a["status"] != "skipped"]
         if recent_apps:
-            _render_ranked_sections(recent_apps, key_prefix="run", settings_obj=settings)
+            _render_ranked_sections(recent_apps, key_prefix="run", settings_obj=settings, db_obj=db)
         else:
             st.info("No internships passed the strict location, season, and >=50% match filters in this run. Try broadening keywords or increasing 'Company websites to scan'.")
 
@@ -944,7 +953,7 @@ with tab_tracker:
     if not apps:
         st.info("No results yet. Run the bot in **2️⃣ Search & Apply**.")
     else:
-        _render_ranked_sections(apps, key_prefix="tab3", settings_obj=settings)
+        _render_ranked_sections(apps, key_prefix="tab3", settings_obj=settings, db_obj=db)
 
 st.markdown(
     """
