@@ -190,7 +190,7 @@ def test_pipeline_hold_review_gate(tmp_path: Path, monkeypatch):
 
     mock_ai = MagicMock()
     mock_ai.evaluate_and_tailor.return_value = _make_audit(
-        score=45, hard_pass=False, rec="HOLD / DO NOT AUTO-APPLY", ats_score=50
+        score=60, hard_pass=False, rec="HOLD / DO NOT AUTO-APPLY", ats_score=65
     )
 
     db = ApplicationDB(db_path=tmp_path / "hold.db")
