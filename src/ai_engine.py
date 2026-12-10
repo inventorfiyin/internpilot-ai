@@ -199,11 +199,25 @@ TAILORED SUMMARY:
 
 
 COMMON_TECH_TERMS = [
+    # Embedded, Electronics & Hardware
     "python", "c++", "c", "embedded c", "stm32", "esp32", "arduino", "kicad", "pcb",
     "can bus", "can-fd", "i2c", "spi", "uart", "adc", "pwm", "matlab", "freecad",
-    "linux", "git", "docker", "fastapi", "react", "javascript", "typescript", "sql",
     "iot", "telemetry", "power electronics", "oscilloscope", "robotics", "control",
-    "numpy", "scipy", "aws", "azure", "kubernetes", "java", "node", "excel", "solidworks",
+    # Software & Data
+    "linux", "git", "docker", "fastapi", "react", "javascript", "typescript", "sql",
+    "numpy", "scipy", "aws", "azure", "kubernetes", "java", "node",
+    # Chemical, Mechanical & Civil
+    "chemical", "process", "aspen", "hysys", "refinery", "polymer", "hse", "laboratory",
+    "solidworks", "autocad", "ansys", "cad", "structural", "construction", "revit",
+    # English, Media & Communications
+    "writing", "editing", "editorial", "journalism", "communications", "copywriting",
+    "publishing", "proofreading", "research", "content", "public relations", "seo",
+    # Political Science, Policy & NGO
+    "policy", "governance", "diplomacy", "international relations", "advocacy",
+    "public affairs", "monitoring and evaluation", "grant writing", "report writing",
+    # Industrial Math, Actuarial & Business
+    "statistics", "mathematics", "actuarial", "operations research", "modeling",
+    "spss", "r", "excel", "finance", "accounting", "financial modeling", "analytics",
 ]
 
 
@@ -293,7 +307,7 @@ def local_evaluate_and_tailor(
     )
 
     is_cold_outreach = job.source == "custom_url"
-    role_phrase = f"an Undergraduate {profile.get('target_roles', ['Engineering'])[0]} Internship" if is_cold_outreach else f"the {job.title} internship"
+    role_phrase = f"an Undergraduate {profile.get('target_roles', [''])[0]} Internship".strip() if is_cold_outreach else f"the {job.title} internship"
     subject_line = f"Undergraduate Internship / SIWES Inquiry ({', '.join(prioritized_skills[:2])}) - {full_name}" if is_cold_outreach else f"{job.title} Application - {full_name}"
 
     return FullApplicationAudit(
@@ -301,12 +315,12 @@ def local_evaluate_and_tailor(
         hard_filter_passed=True,
         interview_probability=odds,
         action_recommendation=rec,
-        reasoning=f"[Local Fallback Engine] Matched {len(matched)}/{max(1, len(jd_terms))} technical keywords from the posting.",
+        reasoning=f"[Local Fallback Engine] Matched {len(matched)}/{max(1, len(jd_terms))} CV/domain keywords.",
         extracted_email=job.contact_email or "",
         gpa_requested=gpa_requested,
         critical_dealbreakers=[] if score >= min_score else [f"Missing keywords: {', '.join(missing[:4])}"] if missing else [],
         competitive_gaps=[f"Consider highlighting {m}" for m in missing[:4]],
-        what_to_build_or_learn=[f"Build a small project or lab using {missing[0]}"] if missing else [],
+        what_to_build_or_learn=[f"Build a small project or portfolio sample using {missing[0]}"] if missing else [],
         ats_parsing_hazards=[],
         weak_bullet_rewrites=[],
         tailored_cv=tailored_cv,
@@ -316,7 +330,7 @@ def local_evaluate_and_tailor(
         email_body=(
             f"Dear {job.company} Hiring Team,\n\n"
             f"I am writing to express my interest in {role_phrase} ({profile.get('internship_duration', 'Summer 2027')}) at {job.company}. "
-            f"With hands-on experience in {', '.join(prioritized_skills[:4])}, I would welcome the opportunity to contribute to your engineering team.\n\n"
+            f"With hands-on experience in {', '.join(prioritized_skills[:4])}, I would welcome the opportunity to contribute to your team.\n\n"
             f"I have attached my tailored CV for your review"
             + (f", and you can view my work at {portfolio or linkedin}." if (portfolio or linkedin) else ".")
             + f"\n\nBest regards,\n{full_name}"

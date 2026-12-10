@@ -15,7 +15,7 @@ from src.database import ApplicationDB
 from src.emailer import send_application_email
 from src.job_discovery import JobListing, discover_all_jobs
 from src.pdf_generator import generate_cv_pdf
-from src.profile_builder import build_candidate_context
+from src.profile_builder import build_candidate_context, extract_cv_keywords_and_domain
 
 HARD_REJECT_PATTERNS = [
     (r"\b(phd|doctorate|postgraduate|master'?s\s+required)\b", "Requires postgraduate/PhD degree"),
@@ -45,12 +45,13 @@ def passes_pre_filter(job: JobListing, profile: dict, keywords: list[str] | None
         if not INTERNSHIP_SIGNAL_RE.search(f"{job.title} {' '.join(job.tags)} {job.description[:1000]}"):
             return False, "Not an undergraduate internship posting"
 
-        # Strict keyword correlation: at least 1 user keyword (beyond generic 'intern') must match
-        kw_list = [k.strip().lower() for k in (keywords or profile.get("keywords", [])) if k.strip() and k.strip().lower() not in ("intern", "internship")]
+        # Strict keyword correlation: at least 1 specific user keyword (beyond generic 'intern'/'engineering') must match
+        generic_words = {"intern", "internship", "engineering", "engineer", "student", "summer", "2027"}
+        kw_list = [k.strip().lower() for k in (keywords or profile.get("keywords", [])) if k.strip() and k.strip().lower() not in generic_words]
         if kw_list:
             text_for_kw = f"{job.title} {' '.join(job.tags)} {job.description[:1500]}".lower()
             if not any(k in text_for_kw for k in kw_list):
-                return False, "Does not match your search keywords"
+                return False, "Does not match your specific discipline keywords"
 
     work_mode = (profile.get("work_mode") or "Any").lower()
     if "remote" in work_mode and "any" not in work_mode:
@@ -127,7 +128,17 @@ def run_pipeline(
     elif ai is None:
         log("[Fallback Mode] No Gemini API key provided; using built-in local ATS engine.")
 
-    kw = keywords if keywords is not None else profile.get("keywords", ["intern"])
+    cv_domain, cv_kws = extract_cv_keywords_and_domain(profile.get("master_cv_text", ""))
+    kw = keywords if (keywords is not None and len(keywords) > 0) else (profile.get("keywords") or cv_kws)
+    # Merge CV-extracted keywords when user chose generic/custom keywords
+    kw_lower_set = {k.strip().lower() for k in kw if k.strip()}
+    is_software_user = cv_domain == "software" or bool(kw_lower_set & {"software", "python", "react", "javascript", "fullstack", "backend", "frontend", "web"})
+
+    eff_remotive = use_remotive and is_software_user
+    eff_arbeitnow = use_arbeitnow and is_software_user
+    if (use_remotive or use_arbeitnow) and not is_software_user:
+        log(f"Skipping software-only boards (Remotive/Arbeitnow) for {cv_domain} profile so you only see relevant roles.")
+
     threshold = min_match_score if min_match_score is not None else int(profile.get("min_match_score", 75))
     candidate_context = build_candidate_context(profile)
     company_urls = load_company_urls(region=region, include_startups=include_startups) if (use_custom_urls or include_startups) else []
@@ -139,8 +150,8 @@ def run_pipeline(
         company_urls=company_urls,
         region=region,
         max_custom_urls=max_custom_urls,
-        use_remotive=use_remotive,
-        use_arbeitnow=use_arbeitnow,
+        use_remotive=eff_remotive,
+        use_arbeitnow=eff_arbeitnow,
         use_ats=use_ats,
         use_jsearch=use_jsearch,
         use_adzuna=use_adzuna,

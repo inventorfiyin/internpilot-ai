@@ -103,3 +103,42 @@ def build_candidate_context(profile: dict) -> str:
         sections.extend(["", "=== PORTFOLIO WEBSITE ===", profile["portfolio_summary"].strip()])
 
     return "\n".join(sections).strip()
+
+
+DOMAIN_KEYWORD_BANK = {
+    "embedded": ["embedded", "stm32", "esp32", "arduino", "kicad", "pcb", "can-fd", "can bus", "firmware", "iot", "microcontroller", "automotive"],
+    "chemical": ["chemical", "process engineering", "refinery", "polymer", "thermodynamics", "aspen", "hysys", "petrochemical", "reaction", "distillation", "hse"],
+    "mechanical": ["mechanical", "solidworks", "autocad", "ansys", "cad", "manufacturing", "thermodynamics", "robotics", "hvac", "mechatronics"],
+    "civil": ["civil", "structural", "construction", "geotechnical", "surveying", "revit", "concrete", "infrastructure", "etabs"],
+    "electrical": ["electrical", "power systems", "substation", "transformer", "solar", "renewable", "grid", "switchgear", "matlab", "simulink"],
+    "software": ["python", "javascript", "typescript", "react", "node", "django", "fastapi", "sql", "docker", "aws", "git", "software"],
+    "english": ["english", "literature", "writing", "editing", "journalism", "editorial", "communications", "copywriting", "publishing", "proofreading", "media"],
+    "political_science": ["political science", "policy", "governance", "international relations", "diplomacy", "public affairs", "research", "advocacy", "ngo", "legislative", "public administration"],
+    "industrial_math": ["industrial mathematics", "mathematics", "statistics", "actuarial", "operations research", "modeling", "stochastic", "econometrics", "quantitative", "spss", "r programming"],
+    "business": ["finance", "accounting", "audit", "marketing", "consulting", "excel", "financial modeling", "operations", "hr", "human resources"],
+}
+
+
+def extract_cv_keywords_and_domain(cv_text: str) -> tuple[str, list[str]]:
+    """Detect the candidate's primary field and extract matching search keywords directly from their CV."""
+    lower = (cv_text or "").lower()
+    if not lower.strip():
+        return "general", ["intern"]
+
+    best_domain = "general"
+    best_hits: list[str] = []
+    all_hits: list[str] = []
+
+    for domain, terms in DOMAIN_KEYWORD_BANK.items():
+        hits = [t for t in terms if t in lower]
+        all_hits.extend(hits)
+        if len(hits) > len(best_hits):
+            best_hits = hits
+            best_domain = domain
+
+    unique_hits = list(dict.fromkeys(best_hits + all_hits))[:10]
+    if not unique_hits:
+        unique_hits = ["intern"]
+    if "intern" not in unique_hits:
+        unique_hits.append("intern")
+    return best_domain, unique_hits

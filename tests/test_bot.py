@@ -528,3 +528,33 @@ def test_startups_list_has_over_500_urls():
     combined = load_company_urls(region="All", include_startups=True)
     assert len(startups) >= 500
     assert len(combined) >= 650
+
+
+def test_cv_domain_detection_and_1000_plus_companies():
+    from src.profile_builder import extract_cv_keywords_and_domain
+
+    eng_dom, eng_kws = extract_cv_keywords_and_domain("B.A. English & Literature. Experience in editorial, copywriting, journalism, and publishing.")
+    assert eng_dom == "english"
+    assert "journalism" in eng_kws
+
+    pol_dom, _ = extract_cv_keywords_and_domain("B.Sc. Political Science. Research in public policy, governance, diplomacy, and NGO advocacy.")
+    assert pol_dom == "political_science"
+
+    math_dom, _ = extract_cv_keywords_and_domain("B.Sc. Industrial Mathematics. Actuarial modeling, statistics, operations research, and SPSS.")
+    assert math_dom == "industrial_math"
+
+    # Software Engineering Intern must NOT match Chemical Engineering keywords
+    sw_job = JobListing(
+        external_id="sw:1",
+        title="Software Engineering Intern",
+        company="SaaSCo",
+        location="Remote",
+        url="https://saas.co",
+        source="remotive",
+        description="React, TypeScript, and Node.js web development internship.",
+    )
+    ok_chem, _ = passes_pre_filter(sw_job, {}, keywords=["chemical", "process", "engineering", "intern"])
+    assert not ok_chem
+
+    all_urls = load_company_urls(region="All", include_startups=True)
+    assert len(all_urls) >= 1000

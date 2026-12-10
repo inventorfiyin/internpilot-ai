@@ -18,22 +18,27 @@ from src.config import (
     load_profile,
 )
 from src.database import ApplicationDB
+from src.emailer import send_application_email
 from src.pipeline import run_pipeline
 from src.profile_builder import (
+    extract_cv_keywords_and_domain,
     extract_text_from_pdf,
     fetch_github_summary,
     fetch_portfolio_summary,
 )
 
 JOB_TRACKS = {
+    "Custom / Auto-Detect from My CV (All Majors)": "",
     "Embedded Systems, Electronics & IoT": "embedded, firmware, stm32, esp32, pcb, kicad, hardware, iot, robotics, intern",
     "Chemical, Petroleum & Process Engineering": "chemical, process, petroleum, refinery, hse, polymer, lab, plant, energy, intern",
     "Mechanical, Aerospace & Robotics": "mechanical, cad, solidworks, robotics, manufacturing, thermal, automotive, aerospace, intern",
     "Civil, Structural & Construction": "civil, structural, autocad, construction, geotechnical, site, infrastructure, intern",
     "Electrical, Power & Renewable Energy": "electrical, power, solar, substation, grid, protection, control, instrumentation, intern",
     "Software, AI & Data": "software, python, javascript, react, backend, fullstack, data, ai, ml, intern",
+    "Political Science, Policy, Law & NGOs": "political science, policy, governance, diplomacy, international relations, research, ngo, advocacy, intern",
+    "English, Literature, Media & Communications": "english, writing, editing, journalism, communications, editorial, publishing, media, copywriting, intern",
+    "Industrial Mathematics, Statistics & Actuarial": "mathematics, statistics, actuarial, operations research, modeling, analytics, quantitative, excel, intern",
     "Business, Finance & Accounting": "finance, accounting, analyst, operations, product, marketing, consulting, business, intern",
-    "Custom (Enter your own)": "",
 }
 
 REGION_MAP = {
@@ -179,7 +184,7 @@ def _gmail_compose_url(to_email: str, subject: str, body: str) -> str:
     )
 
 
-def _render_application_card(app: dict, key_prefix: str) -> None:
+def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = None, settings_obj: Settings | None = None) -> None:
     ats_score = app.get("ats_pass_score") or 0
     audit = {}
     if app.get("audit_report_json"):
@@ -200,10 +205,12 @@ def _render_application_card(app: dict, key_prefix: str) -> None:
         "failed": "❌ EMAIL FAILED",
     }
     status_label = status_map.get(app["status"], app["status"].upper())
+    rank_badge = f"<span class='badge badge-auto'>🏆 #{rank_num} Best Fit</span>" if rank_num == 1 else (f"<span class='badge badge-ats'>#{rank_num}</span>" if rank_num else "")
 
     with st.container(border=True):
         gpa_badge = "<span class='badge badge-gpa'>🎓 GPA/Result Requested</span>" if audit.get("gpa_requested") else ""
         st.markdown(
+            f"{rank_badge}"
             f"<span class='badge {badge_cls}'>{rec}</span>"
             f"<span class='badge badge-ats'>ATS Pass: {ats_score}%</span>"
             f"<span class='badge badge-ats'>{status_label}</span>"
@@ -214,10 +221,10 @@ def _render_application_card(app: dict, key_prefix: str) -> None:
         st.caption(
             f"Source: {app['source']} | Location: {app['location']} | "
             f"Interview Odds: {audit.get('interview_probability', 'N/A')} | "
-            f"Email: {app['contact_email'] or 'Portal Only'}"
+            f"Email: {app['contact_email'] or 'Apply via Website Link'}"
         )
 
-        btn1, btn2, btn3 = st.columns(3)
+        btn1, btn2, btn3, btn4 = st.columns(4)
         with btn1:
             if app.get("url"):
                 st.link_button("Apply on Site ↗", app["url"], use_container_width=True)
@@ -225,7 +232,7 @@ def _render_application_card(app: dict, key_prefix: str) -> None:
             pdf_path = Path(app.get("cv_pdf_path") or "")
             if pdf_path.exists():
                 st.download_button(
-                    "Download Tailored CV (PDF)",
+                    "Download CV (PDF)",
                     data=pdf_path.read_bytes(),
                     file_name=pdf_path.name,
                     mime="application/pdf",
@@ -234,7 +241,22 @@ def _render_application_card(app: dict, key_prefix: str) -> None:
                 )
         with btn3:
             gmail_url = _gmail_compose_url(app.get("contact_email", ""), app.get("email_subject", ""), app.get("email_body", ""))
-            st.link_button("Open Draft in Gmail ✉️", gmail_url, use_container_width=True)
+            st.link_button("Gmail Draft ✉️", gmail_url, use_container_width=True)
+        with btn4:
+            can_send_now = bool(app.get("contact_email") and settings_obj and settings_obj.smtp_user and settings_obj.smtp_password)
+            if st.button("Send Now 🚀", key=f"{key_prefix}_send_{app['id']}", disabled=not can_send_now, use_container_width=True, help="Sends directly from your connected Gmail in the sidebar."):
+                ok, note = send_application_email(
+                    settings=settings_obj,
+                    to_email=app["contact_email"],
+                    subject=app.get("email_subject", f"Internship Application - {app['company']}"),
+                    body=app.get("email_body", ""),
+                    attachment_path=Path(app.get("cv_pdf_path") or ""),
+                    dry_run=False,
+                )
+                if ok:
+                    st.success(note)
+                else:
+                    st.error(note)
 
         with st.expander("View Email Draft, Gap Analysis & Portal Q&A"):
             st.write(f"**AI Reasoning:** {app['match_reasoning']}")
@@ -258,6 +280,41 @@ def _render_application_card(app: dict, key_prefix: str) -> None:
                     st.text_area("Portal Q&A — Why this company?", value=audit["why_this_company"], height=90, key=f"{key_prefix}_why_{app['id']}")
                 if audit.get("technical_challenge_answer"):
                     st.text_area("Portal Q&A — Technical challenge", value=audit["technical_challenge_answer"], height=90, key=f"{key_prefix}_chal_{app['id']}")
+
+
+def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj: Settings) -> None:
+    open_jobs = [a for a in apps_list if a.get("source") != "custom_url"]
+    cold_companies = [a for a in apps_list if a.get("source") == "custom_url"]
+
+    def _job_rank_key(a: dict) -> tuple[int, int, int]:
+        rec = ""
+        if a.get("audit_report_json"):
+            try:
+                rec = json.loads(a["audit_report_json"]).get("action_recommendation", "")
+            except Exception:
+                pass
+        return (1 if rec == "AUTO-APPLY" else 0, int(a.get("ats_pass_score") or 0), int(a.get("match_score") or 0))
+
+    open_jobs.sort(key=_job_rank_key, reverse=True)
+    cold_companies.sort(
+        key=lambda a: (1 if a.get("contact_email") else 0, int(a.get("ats_pass_score") or 0), int(a.get("match_score") or 0)),
+        reverse=True,
+    )
+
+    st.subheader("🎯 Top Ranked Open Internships (#1 Best Fit → Down)")
+    if open_jobs:
+        for idx, app_item in enumerate(open_jobs, start=1):
+            _render_application_card(app_item, key_prefix=f"{key_prefix}_open", rank_num=idx, settings_obj=settings_obj)
+    else:
+        st.info("No direct open internship postings matched your CV keywords in this run — check the Good-Fit Companies for Cold Outreach below!")
+
+    st.subheader("🏢 Good-Fit Companies for Cold Outreach (Email, Draft & Tailored CV Ready)")
+    st.caption("Companies matching your CV's field even if no open internship is currently posted. Use their email + tailored CV to reach out directly.")
+    if cold_companies:
+        for idx, comp_item in enumerate(cold_companies, start=1):
+            _render_application_card(comp_item, key_prefix=f"{key_prefix}_cold", rank_num=idx, settings_obj=settings_obj)
+    else:
+        st.info("Enable 'Curated Major Companies' or 'Include 500+ Startups' to generate cold-outreach targets in your field.")
 
 
 # Theme switcher in top-right
@@ -485,7 +542,9 @@ with tab_setup:
             extracted = extract_text_from_pdf(uploaded_pdf.read())
             if extracted:
                 profile["master_cv_text"] = extracted
-                st.success(f"Extracted {len(extracted)} characters from {uploaded_pdf.name}. Click **Save** below.")
+                detected_domain, detected_kws = extract_cv_keywords_and_domain(extracted)
+                profile["keywords"] = detected_kws
+                st.success(f"Extracted CV ({len(extracted)} chars) and auto-detected field: **{detected_domain}** ({', '.join(detected_kws[:6])}). Click **Save** below.")
             else:
                 st.warning("No text found in PDF. Please paste your CV text below.")
         except Exception:
@@ -522,8 +581,13 @@ with tab_setup:
             cur_mode = profile.get("work_mode", WORK_MODE_OPTIONS[0])
             work_mode = st.selectbox("Work Mode", WORK_MODE_OPTIONS, index=WORK_MODE_OPTIONS.index(cur_mode) if cur_mode in WORK_MODE_OPTIONS else 0)
 
-        default_kw = JOB_TRACKS[track_choice] or ", ".join(profile.get("keywords", ["intern"]))
-        keywords_input = st.text_input("Keywords (comma-separated)", value=default_kw)
+        track_kw = JOB_TRACKS[track_choice]
+        if not track_kw and profile.get("master_cv_text"):
+            _, auto_kws = extract_cv_keywords_and_domain(profile["master_cv_text"])
+            default_kw = ", ".join(auto_kws)
+        else:
+            default_kw = track_kw or ", ".join(profile.get("keywords", ["intern"]))
+        keywords_input = st.text_input("Keywords (auto-detected from CV or track — editable)", value=default_kw)
         master_cv_text = st.text_area(
             "Your CV Text *",
             value=profile.get("master_cv_text", ""),
@@ -675,11 +739,9 @@ with tab_run:
         if summary.discovered_rows:
             st.session_state["last_discovered_rows"] = summary.discovered_rows
 
-        recent_apps = [a for a in db.list_applications(limit=25) if a["status"] != "skipped"]
+        recent_apps = [a for a in db.list_applications(limit=40) if a["status"] != "skipped"]
         if recent_apps:
-            st.subheader("📋 Audited & Recommended Internships (Applied / Draft / Hold Status)")
-            for app_item in recent_apps:
-                _render_application_card(app_item, key_prefix="run")
+            _render_ranked_sections(recent_apps, key_prefix="run", settings_obj=settings)
         else:
             st.info("No internships passed the pre-filter or AI audit in this run. Try lowering the threshold or broadening keywords.")
 
@@ -704,8 +766,7 @@ with tab_tracker:
     if not apps:
         st.info("No results yet. Run the bot in **2️⃣ Search & Apply**.")
     else:
-        for app in apps:
-            _render_application_card(app, key_prefix="tab3")
+        _render_ranked_sections(apps, key_prefix="tab3", settings_obj=settings)
 
 st.markdown(
     """
