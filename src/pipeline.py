@@ -67,25 +67,24 @@ def passes_pre_filter(
 
     # Enforce specific country match when user picked a single country
     country_hints = {
-        "nigeria": ("nigeria", "lagos", "abuja", "port harcourt", "ibadan", "kano", "ogun", "remote"),
-        "uk": ("uk", "united kingdom", "london", "cambridge", "oxford", "manchester", "edinburgh", "bristol", "remote"),
-        "taiwan": ("taiwan", "taipei", "hsinchu", "taichung", "tainan", "kaohsiung", "remote"),
-        "germany": ("germany", "berlin", "munich", "hamburg", "frankfurt", "stuttgart", "remote"),
-        "netherlands": ("netherlands", "amsterdam", "eindhoven", "rotterdam", "delft", "remote"),
-        "switzerland": ("switzerland", "zurich", "geneva", "lausanne", "basel", "remote"),
-        "canada": ("canada", "toronto", "vancouver", "montreal", "ottawa", "waterloo", "remote"),
-        "singapore": ("singapore", "remote"),
-        "japan": ("japan", "tokyo", "osaka", "kyoto", "yokohama", "remote"),
-        "australia": ("australia", "sydney", "melbourne", "brisbane", "perth", "remote"),
+        "nigeria": ("nigeria", "lagos", "abuja", "port harcourt", "ibadan", "kano", "ogun", "enugu", ".ng"),
+        "uk": ("uk", "united kingdom", "london", "cambridge", "oxford", "manchester", "edinburgh", "bristol", "birmingham", ".co.uk"),
+        "taiwan": ("taiwan", "taipei", "hsinchu", "taichung", "tainan", "kaohsiung", ".tw"),
+        "germany": ("germany", "berlin", "munich", "hamburg", "frankfurt", "stuttgart", ".de"),
+        "netherlands": ("netherlands", "amsterdam", "eindhoven", "rotterdam", "delft", ".nl"),
+        "switzerland": ("switzerland", "zurich", "geneva", "lausanne", "basel", ".ch"),
+        "canada": ("canada", "toronto", "vancouver", "montreal", "ottawa", "waterloo", ".ca"),
+        "singapore": ("singapore", ".sg"),
+        "japan": ("japan", "tokyo", "osaka", "kyoto", "yokohama", ".jp"),
+        "australia": ("australia", "sydney", "melbourne", "brisbane", "perth", ".au"),
     }
     if reg_norm in country_hints and job.source != "custom_url":
         hints = country_hints[reg_norm]
-        loc_and_title = f"{job.location} {job.title}".lower()
-        if loc_and_title.strip() and not any(h in loc_and_title for h in hints):
-            # Reject if it explicitly names a different country
-            other_countries = [k for k in country_hints if k != reg_norm]
-            if any(oc in loc_and_title for oc in other_countries):
-                return False, f"Located outside target country ({region})"
+        loc_title_url = f"{job.location} {job.title} {job.url}".lower()
+        work_mode_pref = (profile.get("work_mode") or "Any").lower()
+        allows_global_remote = "remote" in work_mode_pref and "remote" in loc_lower
+        if not any(h in loc_title_url for h in hints) and not allows_global_remote:
+            return False, f"Located outside target country ({region})"
 
     # Enforce undergraduate internship-only on job boards (custom_url company sites are allowed for cold outreach)
     if job.source != "custom_url":

@@ -351,19 +351,27 @@ def crawl_custom_company_url(url: str, timeout: int = 4) -> JobListing | None:
             break
 
     if not emails:
-        # Check at most 1 contact/careers sublink to keep crawling fast
+        # Check up to 2 contact/careers sublinks (plus /contact fallback) to find a real email
+        sublinks: list[str] = []
         for a in soup.find_all("a", href=True):
             href = a["href"]
             if any(k in href.lower() for k in ("contact", "career", "intern")):
                 full = urljoin(clean_url, href)
-                if urlparse(full).netloc == base_netloc and full != clean_url:
-                    try:
-                        sub_resp = requests.get(full, headers={"User-Agent": USER_AGENT}, timeout=timeout)
-                        if sub_resp.status_code == 200:
-                            emails.extend(extract_emails_from_html(sub_resp.text))
-                    except Exception:
-                        pass
-                    break
+                if urlparse(full).netloc == base_netloc and full != clean_url and full not in sublinks:
+                    sublinks.append(full)
+            if len(sublinks) >= 2:
+                break
+        if not sublinks:
+            sublinks.append(f"https://{base_netloc}/contact")
+        for sub in sublinks:
+            try:
+                sub_resp = requests.get(sub, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+                if sub_resp.status_code == 200:
+                    emails.extend(extract_emails_from_html(sub_resp.text))
+                    if emails:
+                        break
+            except Exception:
+                continue
 
     for tag in soup(["script", "style", "noscript"]):
         tag.decompose()

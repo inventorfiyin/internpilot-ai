@@ -1,4 +1,4 @@
-"""Glassmorphic Streamlit Web App for InternPilot AI (Multi-User, Legal Consent, Theme Switcher, Separate Admin Route)."""
+"""InternPilot AI — High-Craft Dark Glassmorphic UI, Tactile 3D, Multi-User Isolated & Secure."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import streamlit as st
 
 from src.analytics import AnalyticsDB
@@ -78,72 +78,178 @@ st.set_page_config(page_title="InternPilot AI — Internship Apply Bot", page_ic
 
 def _inject_theme_css(theme_mode: str) -> None:
     if theme_mode == "Light":
-        theme_vars = """
-        --app-bg: radial-gradient(circle at top right, #e0e7ff 0%, #f8fafc 45%, #ecfeff 100%);
-        --card-bg: rgba(255, 255, 255, 0.72);
-        --card-border: rgba(99, 102, 241, 0.22);
-        --text-main: #0f172a;
-        --text-muted: #475569;
-        """
-    elif theme_mode == "Dark":
-        theme_vars = """
-        --app-bg: radial-gradient(circle at top right, #1e1b4b 0%, #090d16 50%, #042f2e 100%);
-        --card-bg: rgba(15, 23, 42, 0.66);
-        --card-border: rgba(129, 140, 248, 0.25);
-        --text-main: #f8fafc;
-        --text-muted: #94a3b8;
+        tokens = """
+        --bg-base: #F4F6FB;
+        --text-primary: #0F172A;
+        --text-secondary: #475569;
+        --glass-bg: rgba(255, 255, 255, 0.72);
+        --glass-border: rgba(15, 23, 42, 0.08);
+        --glass-top: rgba(255, 255, 255, 0.9);
+        --accent-primary: #4F46E5;
+        --accent-secondary: #0891B2;
+        --orb-1: rgba(99, 102, 241, 0.16);
+        --orb-2: rgba(6, 182, 212, 0.14);
+        --orb-3: rgba(139, 92, 246, 0.12);
         """
     else:
-        theme_vars = """
-        --app-bg: radial-gradient(circle at top right, rgba(99,102,241,0.14) 0%, transparent 55%), radial-gradient(circle at bottom left, rgba(6,182,212,0.12) 0%, transparent 50%);
-        --card-bg: rgba(148, 163, 184, 0.09);
-        --card-border: rgba(148, 163, 184, 0.24);
-        --text-main: inherit;
-        --text-muted: #94a3b8;
+        # Dark-first & System sleek #0B0E14 design tokens
+        tokens = """
+        --bg-base: #0B0E14;
+        --text-primary: #F3F4F6;
+        --text-secondary: #9CA3AF;
+        --glass-bg: rgba(255, 255, 255, 0.04);
+        --glass-border: rgba(255, 255, 255, 0.08);
+        --glass-top: rgba(255, 255, 255, 0.16);
+        --accent-primary: #6366F1;
+        --accent-secondary: #06B6D4;
+        --orb-1: rgba(99, 102, 241, 0.20);
+        --orb-2: rgba(6, 182, 212, 0.15);
+        --orb-3: rgba(139, 92, 246, 0.14);
         """
 
     st.markdown(
         f"""
         <style>
-        :root {{ {theme_vars} }}
-        .stApp {{ background: var(--app-bg); color: var(--text-main); }}
-        .block-container {{ padding-top: 1.25rem; padding-bottom: 2.5rem; max-width: 1180px; }}
-        .glass-hero {{
-            background: linear-gradient(135deg, rgba(67, 56, 202, 0.92) 0%, rgba(124, 58, 237, 0.88) 52%, rgba(6, 182, 212, 0.88) 100%);
-            backdrop-filter: blur(18px);
-            -webkit-backdrop-filter: blur(18px);
-            color: #ffffff;
-            padding: 1.8rem 2rem;
-            border-radius: 20px;
-            margin-bottom: 1.25rem;
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            box-shadow: 0 18px 40px rgba(79, 70, 229, 0.22);
+        :root {{
+            {tokens}
+            --radius-lg: 18px;
+            --radius-md: 14px;
+            --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+            --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.32), 0 2px 6px rgba(0, 0, 0, 0.22);
         }}
-        .glass-hero h1 {{ margin: 0 0 0.4rem 0; font-size: clamp(1.35rem, 2.6vw, 2.05rem); font-weight: 800; letter-spacing: -0.025em; }}
-        .glass-hero p {{ margin: 0; color: rgba(248, 250, 252, 0.92); font-size: clamp(0.88rem, 1.3vw, 1rem); line-height: 1.55; }}
+
+        /* Prevent Streamlit from dimming screen brightness during widget reruns */
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], section.main {{
+            opacity: 1 !important;
+            filter: none !important;
+            transition: none !important;
+        }}
+        [data-testid="stStatusWidget"] {{ opacity: 0.9; }}
+
+        .stApp {{
+            background-color: var(--bg-base) !important;
+            color: var(--text-primary);
+            overflow-x: hidden;
+        }}
+        .block-container {{
+            position: relative;
+            z-index: 1;
+            padding-top: 1.25rem;
+            padding-bottom: 3rem;
+            max-width: 1200px;
+        }}
+
+        /* Ambient moving radial orbs behind layout */
+        .ambient-bg {{
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }}
+        .orb {{
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(80px);
+            animation: floatOrb 18s ease-in-out infinite alternate;
+        }}
+        .orb-1 {{ width: 420px; height: 420px; top: -110px; left: -80px; background: var(--orb-1); }}
+        .orb-2 {{ width: 380px; height: 380px; top: 30%; right: -100px; background: var(--orb-2); animation-delay: -6s; }}
+        .orb-3 {{ width: 340px; height: 340px; bottom: -90px; left: 32%; background: var(--orb-3); animation-delay: -12s; }}
+        @keyframes floatOrb {{
+            0% {{ transform: translate3d(0, 0, 0) scale(1); }}
+            100% {{ transform: translate3d(28px, -22px, 0) scale(1.07); }}
+        }}
+
+        /* Hero glass surface */
+        .glass-hero {{
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(15, 23, 42, 0.72) 55%, rgba(6, 182, 212, 0.16) 100%);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            color: #F3F4F6;
+            padding: clamp(1.25rem, 2.5vw, 2rem);
+            border-radius: var(--radius-lg);
+            margin-bottom: 1.25rem;
+            border: 1px solid var(--glass-border);
+            border-top: 1px solid var(--glass-top);
+            box-shadow: var(--shadow-elevated);
+        }}
+        .glass-hero h1 {{
+            margin: 0 0 0.4rem 0;
+            font-size: clamp(1.35rem, 2.6vw, 2.05rem);
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: #F3F4F6;
+        }}
+        .glass-hero p {{
+            margin: 0;
+            color: #CBD5E1;
+            font-size: clamp(0.88rem, 1.3vw, 1rem);
+            line-height: 1.55;
+        }}
         .step-pills {{ display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 1rem; }}
         .step-pill {{
-            background: rgba(255, 255, 255, 0.16);
-            backdrop-filter: blur(8px);
-            color: #ffffff;
-            padding: 0.34rem 0.85rem;
+            background: rgba(255, 255, 255, 0.08);
+            color: #E2E8F0;
+            padding: 0.32rem 0.82rem;
             border-radius: 999px;
-            font-size: 0.8rem;
+            font-size: 0.79rem;
             font-weight: 600;
-            border: 1px solid rgba(255, 255, 255, 0.22);
+            border: 1px solid rgba(255, 255, 255, 0.12);
         }}
+
+        /* Primary glass cards with restrained 3D hover on hover-capable devices */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
-            background: var(--card-bg);
+            background: var(--glass-bg);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
-            border: 1px solid var(--card-border) !important;
-            border-radius: 16px !important;
-            transition: transform 0.18s ease, box-shadow 0.18s ease;
+            border: 1px solid var(--glass-border) !important;
+            border-top: 1px solid var(--glass-top) !important;
+            border-radius: var(--radius-md) !important;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+            transform: perspective(900px) translateY(0);
+            transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out), border-color 220ms var(--ease-out);
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
-            transform: translateY(-2px);
-            box-shadow: 0 10px 28px rgba(79, 70, 229, 0.14);
+        @media (hover: hover) {{
+            div[data-testid="stVerticalBlockBorderWrapper"]:hover {{
+                transform: perspective(900px) translateY(-3px) rotateX(0.8deg);
+                box-shadow: 0 14px 32px rgba(99, 102, 241, 0.16), 0 4px 12px rgba(0, 0, 0, 0.25);
+                border-color: rgba(99, 102, 241, 0.35) !important;
+            }}
         }}
+
+        /* Tactile physical primary CTA buttons */
+        button[kind="primary"] {{
+            background: linear-gradient(180deg, #6366F1 0%, #4F46E5 100%) !important;
+            color: #FFFFFF !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.32) !important;
+            box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+            transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out) !important;
+        }}
+        @media (hover: hover) {{
+            button[kind="primary"]:hover {{
+                transform: translateY(-2px);
+                box-shadow: 0 8px 22px rgba(99, 102, 241, 0.45) !important;
+            }}
+        }}
+        button[kind="primary"]:active {{ transform: scale(0.98) !important; }}
+        button:focus-visible, a:focus-visible {{
+            outline: 2px solid var(--accent-secondary) !important;
+            outline-offset: 2px !important;
+        }}
+
+        /* Metric glass tiles */
+        div[data-testid="stMetric"] {{
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            padding: 0.9rem 1rem;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--glass-border);
+            border-top: 1px solid var(--glass-top);
+        }}
+
+        /* Status badges */
         .badge {{
             display: inline-block;
             padding: 0.22rem 0.65rem;
@@ -153,33 +259,40 @@ def _inject_theme_css(theme_mode: str) -> None:
             margin-right: 0.35rem;
             margin-bottom: 0.25rem;
         }}
-        .badge-auto {{ background: rgba(16, 185, 129, 0.18); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); }}
-        .badge-hold {{ background: rgba(245, 158, 11, 0.18); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.35); }}
-        .badge-ats {{ background: rgba(6, 182, 212, 0.16); color: #06b6d4; border: 1px solid rgba(6, 182, 212, 0.32); }}
-        .badge-gpa {{ background: rgba(139, 92, 246, 0.18); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.35); }}
-        div[data-testid="stMetric"] {{
-            background: var(--card-bg);
-            backdrop-filter: blur(12px);
-            padding: 0.9rem 1rem;
-            border-radius: 14px;
-            border: 1px solid var(--card-border);
-        }}
+        .badge-auto {{ background: rgba(16, 185, 129, 0.16); color: #34D399; border: 1px solid rgba(52, 211, 153, 0.35); }}
+        .badge-hold {{ background: rgba(245, 158, 11, 0.16); color: #FBBF24; border: 1px solid rgba(251, 191, 36, 0.35); }}
+        .badge-ats {{ background: rgba(6, 182, 212, 0.16); color: #22D3EE; border: 1px solid rgba(34, 211, 238, 0.32); }}
+        .badge-gpa {{ background: rgba(139, 92, 246, 0.18); color: #C4B5FD; border: 1px solid rgba(196, 181, 253, 0.35); }}
+
+        /* Footer */
         .app-footer {{
             margin-top: 2.5rem;
             padding: 1.25rem 0 0.5rem 0;
-            border-top: 1px solid var(--card-border);
+            border-top: 1px solid var(--glass-border);
             text-align: center;
-            font-size: 0.9rem;
-            color: var(--text-muted);
+            font-size: 0.88rem;
+            color: var(--text-secondary);
         }}
-        .app-footer a {{ color: #818cf8; text-decoration: none; font-weight: 600; }}
-        .app-footer a:hover {{ text-decoration: underline; }}
+        .app-footer a {{ color: #818CF8; text-decoration: none; font-weight: 600; }}
+        .app-footer a:hover {{ text-decoration: underline; color: var(--accent-secondary); }}
+
+        @media (prefers-reduced-motion: reduce) {{
+            .orb, div[data-testid="stVerticalBlockBorderWrapper"], button {{
+                animation: none !important;
+                transition: none !important;
+            }}
+        }}
         @media (max-width: 768px) {{
-            .block-container {{ padding-left: 0.85rem; padding-right: 0.85rem; padding-top: 0.85rem; }}
-            .glass-hero {{ padding: 1.2rem 1.15rem; border-radius: 14px; }}
-            .step-pill {{ font-size: 0.74rem; padding: 0.25rem 0.6rem; }}
+            .block-container {{ padding-left: 0.75rem; padding-right: 0.75rem; padding-top: 0.85rem; }}
+            .glass-hero {{ padding: 1.15rem 1rem; border-radius: 14px; }}
+            .step-pill {{ font-size: 0.72rem; padding: 0.24rem 0.58rem; }}
         }}
         </style>
+        <div class="ambient-bg" aria-hidden="true">
+            <div class="orb orb-1"></div>
+            <div class="orb orb-2"></div>
+            <div class="orb orb-3"></div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
@@ -194,8 +307,18 @@ def _gmail_compose_url(to_email: str, subject: str, body: str) -> str:
     )
 
 
+def _suggest_domain_email(url: str) -> str:
+    try:
+        host = urlparse(url).netloc.replace("www.", "").strip()
+        if host and "." in host:
+            return f"careers@{host}"
+    except Exception:
+        pass
+    return ""
+
+
 def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = None, settings_obj: Settings | None = None) -> None:
-    ats_score = app.get("ats_pass_score") or 0
+    ats_score = int(app.get("ats_pass_score") or 0)
     audit = {}
     if app.get("audit_report_json"):
         try:
@@ -215,7 +338,10 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
         "failed": "❌ EMAIL FAILED",
     }
     status_label = status_map.get(app["status"], app["status"].upper())
-    rank_badge = f"<span class='badge badge-auto'>🏆 #{rank_num} Best Fit</span>" if rank_num == 1 else (f"<span class='badge badge-ats'>#{rank_num}</span>" if rank_num else "")
+
+    found_email = (app.get("contact_email") or "").strip()
+    suggested_email = found_email or _suggest_domain_email(app.get("url", ""))
+    email_status_note = f"✅ Found on site: {found_email}" if found_email else (f"💡 Suggested format (verify on site): {suggested_email}" if suggested_email else "No email found — apply via website link")
 
     with st.container(border=True):
         safe_title = html.escape(str(app.get("title", "")))
@@ -224,10 +350,11 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
         safe_status = html.escape(str(status_label))
         gpa_badge = "<span class='badge badge-gpa'>🎓 GPA/Result Requested</span>" if audit.get("gpa_requested") else ""
         rank_badge_safe = f"<span class='badge badge-auto'>🏆 #{rank_num} Best Fit</span>" if rank_num == 1 else (f"<span class='badge badge-ats'>#{rank_num}</span>" if rank_num else "")
+
         st.markdown(
             f"{rank_badge_safe}"
             f"<span class='badge {badge_cls}'>{safe_rec}</span>"
-            f"<span class='badge badge-ats'>ATS Pass: {int(ats_score)}%</span>"
+            f"<span class='badge badge-ats'>ATS Pass: {ats_score}%</span>"
             f"<span class='badge badge-ats'>{safe_status}</span>"
             f"{gpa_badge}"
             f"<br><strong>{safe_title}</strong> @ <strong>{safe_company}</strong> — Match: <strong>{int(app.get('match_score') or 0)}%</strong>",
@@ -235,8 +362,15 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
         )
         st.caption(
             f"Source: {app['source']} | Location: {app['location']} | "
-            f"Interview Odds: {audit.get('interview_probability', 'N/A')} | "
-            f"Email: {app['contact_email'] or 'Apply via Website Link'}"
+            f"Interview Odds: {audit.get('interview_probability', 'N/A')} | {email_status_note}"
+        )
+
+        # Editable recipient email so user always sees & controls who they are emailing
+        target_email = st.text_input(
+            "To (Company Email to Send To)",
+            value=suggested_email,
+            key=f"{key_prefix}_to_{app['id']}",
+            placeholder="careers@company.com",
         )
 
         btn1, btn2, btn3, btn4 = st.columns(4)
@@ -255,14 +389,14 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
                     use_container_width=True,
                 )
         with btn3:
-            gmail_url = _gmail_compose_url(app.get("contact_email", ""), app.get("email_subject", ""), app.get("email_body", ""))
+            gmail_url = _gmail_compose_url(target_email, app.get("email_subject", ""), app.get("email_body", ""))
             st.link_button("Gmail Draft ✉️", gmail_url, use_container_width=True)
         with btn4:
-            can_send_now = bool(app.get("contact_email") and settings_obj and settings_obj.smtp_user and settings_obj.smtp_password)
-            if st.button("Send Now 🚀", key=f"{key_prefix}_send_{app['id']}", disabled=not can_send_now, use_container_width=True, help="Sends directly from your connected Gmail in the sidebar."):
+            can_send_now = bool(target_email and "@" in target_email and settings_obj and settings_obj.smtp_user and settings_obj.smtp_password)
+            if st.button("Send Now 🚀", key=f"{key_prefix}_send_{app['id']}", disabled=not can_send_now, use_container_width=True, help="Connect your Gmail in the left sidebar to send directly."):
                 ok, note = send_application_email(
                     settings=settings_obj,
-                    to_email=app["contact_email"],
+                    to_email=target_email.strip(),
                     subject=app.get("email_subject", f"Internship Application - {app['company']}"),
                     body=app.get("email_body", ""),
                     attachment_path=Path(app.get("cv_pdf_path") or ""),
@@ -273,12 +407,12 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
                 else:
                     st.error(note)
 
-        with st.expander("View Email Draft, Gap Analysis & Portal Q&A"):
+        with st.expander("View Email Draft, Interview Boost Tips & Portal Q&A"):
             st.write(f"**AI Reasoning:** {app['match_reasoning']}")
             if app.get("matched_keywords"):
                 st.write(f"**✅ Matched ATS Keywords:** {app['matched_keywords']}")
             if app.get("missing_keywords"):
-                st.write(f"**⚠️ Missing Keywords:** {app['missing_keywords']}")
+                st.write(f"**⚠️ Missing Keywords (Close these to boost interview odds):** {app['missing_keywords']}")
 
             if app.get("email_subject"):
                 st.text_input("Subject", value=app["email_subject"], key=f"{key_prefix}_subj_{app['id']}")
@@ -290,7 +424,7 @@ def _render_application_card(app: dict, key_prefix: str, rank_num: int | None = 
                 if audit.get("competitive_gaps"):
                     st.write("**Competitive Gaps:** " + "; ".join(audit["competitive_gaps"]))
                 if audit.get("what_to_build_or_learn"):
-                    st.write("**Build/Learn (2–6 wks):** " + "; ".join(audit["what_to_build_or_learn"]))
+                    st.write("**🚀 Build/Learn to Boost Interview Chances (2–6 wks):** " + "; ".join(audit["what_to_build_or_learn"]))
                 if audit.get("why_this_company"):
                     st.text_area("Portal Q&A — Why this company?", value=audit["why_this_company"], height=90, key=f"{key_prefix}_why_{app['id']}")
                 if audit.get("technical_challenge_answer"):
@@ -324,7 +458,7 @@ def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj
         st.info("No direct open internship postings matched your CV keywords in this run — check the Good-Fit Companies for Cold Outreach below!")
 
     st.subheader("🏢 Good-Fit Companies for Cold Outreach (Email, Draft & Tailored CV Ready)")
-    st.caption("Companies matching your CV's field even if no open internship is currently posted. Use their email + tailored CV to reach out directly.")
+    st.caption("Companies matching your CV's field even if no open internship is currently posted. Review the recipient email, attach your tailored CV, and reach out directly.")
     if cold_companies:
         for idx, comp_item in enumerate(cold_companies, start=1):
             _render_application_card(comp_item, key_prefix=f"{key_prefix}_cold", rank_num=idx, settings_obj=settings_obj)
@@ -332,10 +466,10 @@ def _render_ranked_sections(apps_list: list[dict], key_prefix: str, settings_obj
         st.info("Enable 'Curated Major Companies' or 'Include 500+ Startups' to generate cold-outreach targets in your field.")
 
 
-# Theme switcher in top-right
+# Theme switcher in top-right (dark-first default)
 top_l, top_r = st.columns([4, 1])
 with top_r:
-    theme_mode = st.selectbox("Theme", ["System", "Light", "Dark"], index=0, label_visibility="collapsed")
+    theme_mode = st.selectbox("Theme", ["Dark", "System", "Light"], index=0, label_visibility="collapsed")
 _inject_theme_css(theme_mode)
 
 server_settings = Settings()
@@ -344,7 +478,6 @@ portal_param = st.query_params.get("portal", "")
 
 # ==============================================================================
 # HIDDEN OWNER TRAFFIC ROUTE (?portal=<ADMIN_ROUTE_KEY>)
-# Never advertised in public UI; invalid/missing keys silently show public app.
 # ==============================================================================
 is_valid_admin_route = bool(
     server_settings.admin_route_key
@@ -439,10 +572,10 @@ st.markdown(
     """
     <div class="glass-hero">
       <h1>⚡ InternPilot AI — Smart Internship Apply Bot</h1>
-      <p>Discover summer &amp; SIWES internships across Nigeria, UK, Taiwan &amp; Europe — audit your fit with strict ATS rules, tailor a clean PDF CV per role, and either auto-send or open 1-click Gmail drafts.</p>
+      <p>Discover summer &amp; SIWES internships across 2,700+ companies &amp; startups in Nigeria, UK, Taiwan &amp; Europe — audit your fit with strict ATS rules, tailor a clean PDF CV per role, and send or open 1-click Gmail drafts.</p>
       <div class="step-pills">
         <span class="step-pill">1. Accept Terms &amp; Privacy</span>
-        <span class="step-pill">2. Upload CV &amp; Preferences</span>
+        <span class="step-pill">2. Upload CV &amp; Pick Country</span>
         <span class="step-pill">3. Search, Tailor &amp; Apply</span>
         <span class="step-pill">🔒 Zero-Leak Isolated Session</span>
       </div>
@@ -518,7 +651,7 @@ with st.sidebar:
                 st.error("Connection failed. Built-in Local ATS Fallback Engine will handle runs automatically.")
 
     with st.expander("📧 Optional: Connect Gmail (for Auto-Send)"):
-        st.caption("Skip this if you want 1-click **Open in Gmail** drafts instead.")
+        st.caption("Skip this if you want 1-click **Gmail Draft** buttons instead.")
         smtp_user = st.text_input("Your Gmail", value=st.session_state.get("smtp_user", ""), placeholder="you@gmail.com")
         smtp_pass = st.text_input("Gmail App Password (16 chars)", value=st.session_state.get("smtp_pass", ""), type="password")
         smtp_host = st.text_input("SMTP Host", value="smtp.gmail.com")
@@ -685,46 +818,50 @@ with tab_run:
     if not profile.get("master_cv_text"):
         st.warning("⚠️ Add your CV in **1️⃣ Your CV & Preferences** first.")
 
-    col1, col2 = st.columns(2)
-    with col1:
-        keywords_str = st.text_input("Search Keywords", value=", ".join(profile.get("keywords", ["engineering", "intern"])))
-        region_keys = list(REGION_MAP.keys())
-        saved_region = profile.get("target_country", region_keys[0])
-        region_label = st.selectbox("Target Country / Region", region_keys, index=region_keys.index(saved_region) if saved_region in region_keys else 0)
-        min_score = st.slider("Auto-Apply Threshold (Match %)", 0, 100, int(profile.get("min_match_score", 75)))
-        c_s1, c_s2 = st.columns(2)
-        with c_s1:
-            max_apps = st.number_input("Max internships to audit", 1, 50, 20)
-        with c_s2:
-            max_sites = st.number_input("Company websites to scan", 0, 100, 35, help="Shuffles across 200+ Nigeria/UK/Taiwan/EU portals each run.")
+    # Putting controls inside st.form prevents screen dimming/reruns while adjusting +/- counters
+    with st.form("search_run_form"):
+        col1, col2 = st.columns(2)
+        with col1:
+            keywords_str = st.text_input("Search Keywords", value=", ".join(profile.get("keywords", ["engineering", "intern"])))
+            region_keys = list(REGION_MAP.keys())
+            saved_region = profile.get("target_country", region_keys[0])
+            region_label = st.selectbox("Target Country / Region", region_keys, index=region_keys.index(saved_region) if saved_region in region_keys else 0)
+            min_score = st.slider("Auto-Apply Threshold (Match %)", 0, 100, int(profile.get("min_match_score", 75)))
+            c_s1, c_s2 = st.columns(2)
+            with c_s1:
+                max_apps = st.number_input("Max internships to audit", 1, 50, 20)
+            with c_s2:
+                max_sites = st.number_input("Company websites to scan", 0, 100, 40, help="Rotates across 2,700+ companies & startups without repeating.")
 
-    with col2:
-        st.markdown("**Search Sources (Parallel & Fast)**")
-        use_live_web = st.checkbox("Live Web Search (Open Internet Internships)", value=True)
-        use_startups = st.checkbox("Include 500+ Startups (Less Crowded, Higher Reply Rate)", value=True)
-        use_custom = st.checkbox("Curated Major Companies (Nigeria, UK, Taiwan, EU)", value=True)
-        use_ats = st.checkbox("Tech ATS Boards (Greenhouse / Lever / Ashby)", value=True)
-        use_jsearch = st.checkbox("LinkedIn, Indeed & Glassdoor (RapidAPI JSearch)", value=bool(settings.rapidapi_jsearch_key))
-        use_remotive = st.checkbox("Remotive (Remote API)", value=True)
-        use_arbeitnow = st.checkbox("Arbeitnow (Europe/Remote API)", value=True)
+        with col2:
+            st.markdown("**Search Sources (Parallel & Fast)**")
+            use_live_web = st.checkbox("Live Web Search (Open Internet Internships)", value=True)
+            use_startups = st.checkbox("Include 2,700+ Companies & Startups (Less Crowded)", value=True)
+            use_custom = st.checkbox("Curated Major Employers (Nigeria, UK, Taiwan, EU)", value=True)
+            use_ats = st.checkbox("Tech & Hardware ATS Boards (Greenhouse / Lever / Ashby)", value=True)
+            use_jsearch = st.checkbox("LinkedIn, Indeed & Glassdoor (RapidAPI JSearch)", value=bool(settings.rapidapi_jsearch_key))
+            use_remotive = st.checkbox("Remotive (Software/Remote API)", value=True)
+            use_arbeitnow = st.checkbox("Arbeitnow (Europe/Remote API)", value=True)
 
-    delivery_choice = st.radio(
-        "Email & Draft Mode",
-        options=[
-            "Generate Tailored CV + 1-Click Gmail Drafts (No Gmail password needed)",
-            "Email Tailored CV + Draft to MY inbox",
-            "Auto-send directly to companies (requires Gmail App Password in sidebar)",
-        ],
-        index=0,
-    )
-    delivery_mode = "auto_send" if "Auto-send" in delivery_choice else ("draft_to_self" if "MY inbox" in delivery_choice else "draft_only")
-    dry_run = st.toggle("Dry Run (turn ON only to test without sending real SMTP emails)", value=False)
+        delivery_choice = st.radio(
+            "Email & Draft Mode",
+            options=[
+                "Generate Tailored CV + 1-Click Gmail Drafts (No Gmail password needed)",
+                "Email Tailored CV + Draft to MY inbox",
+                "Auto-send directly to companies (requires Gmail App Password in sidebar)",
+            ],
+            index=0,
+        )
+        dry_run = st.toggle("Dry Run (turn ON only to test without sending real SMTP emails)", value=False)
 
-    if not settings.gemini_api_key:
-        st.info("ℹ️ No Gemini API key entered — using the **Built-in Local ATS Fallback Engine** (works offline, no key needed).")
+        if not settings.gemini_api_key:
+            st.info("ℹ️ No Gemini API key entered — using the **Built-in Local ATS Fallback Engine** (works offline, no key needed).")
 
-    ready_to_run = bool(profile.get("master_cv_text"))
-    if st.button("⚡ Start Fast Bot Run", type="primary", disabled=not ready_to_run):
+        ready_to_run = bool(profile.get("master_cv_text"))
+        submitted = st.form_submit_button("⚡ Start Fast Bot Run", type="primary", disabled=not ready_to_run)
+
+    if submitted:
+        delivery_mode = "auto_send" if "Auto-send" in delivery_choice else ("draft_to_self" if "MY inbox" in delivery_choice else "draft_only")
         kw_list = [k.strip() for k in keywords_str.split(",") if k.strip()]
         log_box = st.empty()
         logs: list[str] = []
@@ -733,7 +870,7 @@ with tab_run:
             logs.append(msg)
             log_box.code("\n".join(logs[-18:]), language="text")
 
-        with st.spinner("Searching live web + company boards and running ATS audit..."):
+        with st.spinner("Searching live web + 2,700+ companies/startups and running ATS audit..."):
             summary = run_pipeline(
                 profile=profile,
                 settings=settings,
@@ -773,7 +910,7 @@ with tab_run:
         st.success(
             f"Finished! Discovered: {summary.discovered} | Auto-Apply: {summary.matched} | "
             f"Drafts/Portal Ready: {summary.ready_portal} | Hold/Review: {summary.hold_review} | "
-            f"Pre-filtered: {summary.skipped}"
+            f"Filtered Out: {summary.skipped}"
         )
 
         if summary.discovered_rows:
@@ -783,7 +920,7 @@ with tab_run:
         if recent_apps:
             _render_ranked_sections(recent_apps, key_prefix="run", settings_obj=settings)
         else:
-            st.info("No internships passed the pre-filter or AI audit in this run. Try lowering the threshold or broadening keywords.")
+            st.info("No internships passed the strict location, season, and >=50% match filters in this run. Try broadening keywords or increasing 'Company websites to scan'.")
 
         if st.session_state.get("last_discovered_rows"):
             with st.expander(f"🌐 All Discovered Company Jobs, Links & Found Emails ({len(st.session_state['last_discovered_rows'])})"):
@@ -800,7 +937,7 @@ with tab_tracker:
     m1.metric("Audited", stats.get("total", 0))
     m2.metric("Emailed / Inbox", stats.get("sent", 0) + stats.get("draft_emailed_to_user", 0))
     m3.metric("Drafts & Portals", stats.get("dry_run", 0) + stats.get("draft_saved", 0) + stats.get("tailored_no_email", 0) + stats.get("hold_review", 0))
-    m4.metric("Pre-Filtered", stats.get("skipped", 0))
+    m4.metric("Filtered Out", stats.get("skipped", 0))
 
     apps = [a for a in db.list_applications() if a["status"] != "skipped"]
     if not apps:

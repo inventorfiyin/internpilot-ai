@@ -605,3 +605,19 @@ def test_security_ssrf_strict_score_and_no_hardcoded_secrets():
     app_src = Path("app.py").read_text(encoding="utf-8")
     assert "123456789" not in cfg_src and "123456789" not in app_src
     assert "Fiyin#Ops2027" not in cfg_src and "Fiyin#Ops2027" not in app_src
+
+
+def test_strict_single_country_blocks_other_locations():
+    prof = {"internship_duration": "Summer 2027 (Jun-Sep / 3 months)", "work_mode": "Any"}
+    uk_job = JobListing(
+        external_id="uk:1",
+        title="Embedded Systems Intern",
+        company="LondonTech",
+        location="London, UK",
+        url="https://londontech.co.uk",
+        source="greenhouse",
+        description="Summer 2027 embedded internship in London.",
+    )
+    ok_ng, reason = passes_pre_filter(uk_job, prof, keywords=["embedded"], region="nigeria")
+    assert not ok_ng
+    assert "nigeria" in reason.lower()
