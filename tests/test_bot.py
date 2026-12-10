@@ -693,3 +693,23 @@ def test_proof_all_security_and_ux_fixes(tmp_path: Path, monkeypatch):
     row = db.list_applications()[0]
     assert row["status"] == "sent"
     assert row["contact_email"] == "hr@acme.ng"
+
+
+def test_prioritize_urls_by_industry_and_cv_fallback():
+    from src.pipeline import prioritize_urls_by_industry
+
+    sample = [
+        "https://www.bbc.co.uk/careers",
+        "https://www.paystack.com/careers",
+        "https://www.shell.com.ng/careers.html",
+        "https://www.polestar.com/global/about/careers/",
+    ]
+    fintech = prioritize_urls_by_industry(sample, company_type="fintech_banking", cv_domain="software")
+    assert fintech[0] == "https://www.paystack.com/careers"
+
+    oil_gas = prioritize_urls_by_industry(sample, company_type="oil_gas_energy", cv_domain="software")
+    assert oil_gas[0] == "https://www.shell.com.ng/careers.html"
+
+    # When 'any', uses CV domain ('mechanical' -> automotive_ev)
+    auto_cv = prioritize_urls_by_industry(sample, company_type="any", cv_domain="mechanical")
+    assert auto_cv[0] == "https://www.polestar.com/global/about/careers/"

@@ -125,6 +125,46 @@ def passes_pre_filter(
     return True, ""
 
 
+INDUSTRY_URL_HINTS = {
+    "oil_gas_energy": ("chevron", "shell", "total", "exxon", "nlng", "aradel", "seplat", "oando", "slb", "halliburton", "bakerhughes", "saipem", "technip", "nnpc", "energy", "power", "solar", "ransource", "daystar", "arnergy", "bp", "equinor", "eni", "repsol", "vestas", "orsted"),
+    "fintech_banking": ("paystack", "flutterwave", "moniepoint", "kuda", "opay", "piggyvest", "cowrywise", "carbon", "fairmoney", "paga", "nomba", "remita", "interswitch", "monzo", "revolut", "wise", "starling", "stripe", "adyen", "klarna", "access", "gtbank", "zenith", "uba", "firstbank", "stanbic", "barclays", "hsbc", "rbc", "dbs"),
+    "automotive_ev": ("jaguar", "landrover", "mclaren", "williams", "astonmartin", "bentley", "mercedes", "redbull", "polestar", "volvo", "bmw", "bosch", "continental", "zf", "valeo", "forvia", "hella", "mahle", "toyota", "honda", "nissan", "mazda", "porsche", "audi", "rivian", "arrival", "gogoro", "wayve", "max.ng", "moove", "roam", "spiro"),
+    "embedded_semiconductor": ("arm", "tsmc", "mediatek", "nxp", "infineon", "st.com", "nordicsemi", "renesas", "asml", "qualcomm", "analog", "ti.com", "microchip", "espressif", "realtek", "novatek", "umc", "raspberrypi", "xmos", "graphcore", "u-blox", "sensirion", "delta", "advantech", "moxa"),
+    "software_ai": ("gitlab", "figma", "linear", "notion", "vercel", "supabase", "anthropic", "openai", "perplexity", "mistral", "huggingface", "databricks", "cloudflare", "sentry", "datadog", "shopify", "atlassian", "canva", "andela", "seamfix"),
+    "telecom_network": ("mtn", "airtel", "gloworld", "9mobile", "mainone", "ihs", "ericsson", "huawei", "vodafone", "bt.com", "nokia", "orange", "swisscom", "telus", "rogers", "singtel"),
+    "chemical_pharma": ("basf", "dow", "sabic", "covestro", "evonik", "arkema", "solvay", "ineos", "johnsonmatthey", "croda", "astrazeneca", "gsk", "roche", "novartis", "sanofi", "bayer", "fidson", "emzor", "may-baker", "notore", "indorama", "lafarge", "dangote", "unilever", "nestle"),
+    "construction_civil": ("julius-berger", "arup", "mottmac", "atkins", "wsp", "balfour", "laing", "kier", "mace", "costain", "skanska", "jacobs", "vinci", "bouygues", "strabag", "stantec", "aecon", "pcl", "setraco", "cappa"),
+    "media_english": ("bbc", "guardian", "economist", "ft.com", "reuters", "penguin", "bloomsbury", "harpercollins", "oup", "cambridge.org", "pearson", "elsevier", "springer", "channels", "arise", "punch", "cable", "premiumtimes", "techcabal", "stears", "zikoko"),
+    "policy_ngo": ("undp", "unicef", "who.int", "afdb", "ecowas", "chathamhouse", "odi.org", "budgit", "sbmintel", "nesgroup", "yiaga", "amnesty", "oxfam", "savethechildren", "redcross", "un.org", "oecd", "worldbank", "imf.org", "icrc"),
+}
+
+
+def prioritize_urls_by_industry(urls: list[str], company_type: str, cv_domain: str) -> list[str]:
+    """Prioritize company/startup URLs matching the chosen industry, or CV domain when 'any'."""
+    key = (company_type or "any").strip().lower()
+    if key == "any":
+        domain_to_industry = {
+            "embedded": "embedded_semiconductor",
+            "chemical": "chemical_pharma",
+            "mechanical": "automotive_ev",
+            "civil": "construction_civil",
+            "electrical": "oil_gas_energy",
+            "software": "software_ai",
+            "english": "media_english",
+            "political_science": "policy_ngo",
+            "industrial_math": "fintech_banking",
+            "business": "fintech_banking",
+        }
+        key = domain_to_industry.get(cv_domain, "any")
+
+    hints = INDUSTRY_URL_HINTS.get(key)
+    if not hints:
+        return urls
+    matching = [u for u in urls if any(h in u.lower() for h in hints)]
+    others = [u for u in urls if u not in set(matching)]
+    return matching + others
+
+
 @dataclass
 class PipelineSummary:
     discovered: int = 0
@@ -149,6 +189,7 @@ def run_pipeline(
     dry_run: bool = True,
     delivery_mode: str = "draft_only",
     region: str = "All",
+    company_type: str = "any",
     use_remotive: bool = True,
     use_arbeitnow: bool = True,
     use_ats: bool = True,
@@ -190,6 +231,8 @@ def run_pipeline(
     threshold = min_match_score if min_match_score is not None else int(profile.get("min_match_score", 75))
     candidate_context = build_candidate_context(profile)
     company_urls = load_company_urls(region=region, include_startups=include_startups) if (use_custom_urls or include_startups) else []
+    if company_urls:
+        company_urls = prioritize_urls_by_industry(company_urls, company_type=company_type, cv_domain=cv_domain)
 
     existing_rows = db.list_applications(limit=1000)
     seen_domains = {

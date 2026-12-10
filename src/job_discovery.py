@@ -553,9 +553,12 @@ def discover_all_jobs(
             u for u in company_urls
             if urlparse(u).netloc.replace("www.", "").lower() not in excluded
         ]
-        shuffled = fresh_urls if fresh_urls else list(company_urls)
-        random.shuffle(shuffled)
-        urls_to_scan = shuffled[:max_custom_urls]
+        pool_urls = fresh_urls if fresh_urls else list(company_urls)
+        # Keep top prioritized industry matches first, shuffle the rest for variety
+        top_slice = pool_urls[: max(10, max_custom_urls // 2)]
+        rest_slice = pool_urls[max(10, max_custom_urls // 2) :]
+        random.shuffle(rest_slice)
+        urls_to_scan = (top_slice + rest_slice)[:max_custom_urls]
         with ThreadPoolExecutor(max_workers=24) as pool:
             futs = {pool.submit(crawl_custom_company_url, u, 4): u for u in urls_to_scan}
             for fut in as_completed(futs):

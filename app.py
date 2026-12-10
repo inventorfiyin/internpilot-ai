@@ -74,6 +74,20 @@ WORK_MODE_OPTIONS = [
     "Onsite",
 ]
 
+COMPANY_TYPES = {
+    "Any (Auto-Match Based on My CV)": "any",
+    "Oil, Gas & Energy": "oil_gas_energy",
+    "Fintech & Banking": "fintech_banking",
+    "Automotive, EV & Mobility": "automotive_ev",
+    "Embedded, Hardware & Semiconductors": "embedded_semiconductor",
+    "Software, AI & Cloud": "software_ai",
+    "Telecom & Networking": "telecom_network",
+    "Chemical, Pharma & Manufacturing": "chemical_pharma",
+    "Construction, Civil & Real Estate": "construction_civil",
+    "Media, Publishing & Communications": "media_english",
+    "Policy, NGOs & Government": "policy_ngo",
+}
+
 st.set_page_config(page_title="InternPilot AI — Internship Apply Bot", page_icon="⚡", layout="wide")
 
 
@@ -696,13 +710,27 @@ settings = Settings(
     adzuna_app_key="",
 )
 
-tab_setup, tab_run, tab_tracker = st.tabs([
-    "1️⃣ Your CV & Preferences",
-    "2️⃣ Search & Apply",
-    "3️⃣ Drafts, ATS Audit & Links",
-])
+if "active_step" not in st.session_state:
+    st.session_state["active_step"] = 1
 
-with tab_setup:
+nav1, nav2, nav3 = st.columns(3)
+with nav1:
+    if st.button("1️⃣ Your CV & Preferences", type="primary" if st.session_state["active_step"] == 1 else "secondary", use_container_width=True):
+        st.session_state["active_step"] = 1
+        st.rerun()
+with nav2:
+    if st.button("2️⃣ Search & Apply", type="primary" if st.session_state["active_step"] == 2 else "secondary", use_container_width=True):
+        st.session_state["active_step"] = 2
+        st.rerun()
+with nav3:
+    if st.button("3️⃣ Drafts, ATS Audit & Links", type="primary" if st.session_state["active_step"] == 3 else "secondary", use_container_width=True):
+        st.session_state["active_step"] = 3
+        st.rerun()
+
+st.markdown("---")
+active_step = st.session_state["active_step"]
+
+if active_step == 1:
     st.subheader("Upload Your CV & Pick Internship Preferences")
 
     uploaded_pdf = st.file_uploader("Upload your CV (PDF, max 5 MB) — extracts text automatically", type=["pdf"])
@@ -741,7 +769,7 @@ with tab_setup:
             portfolio_url = st.text_input("Portfolio URL (optional)", value=profile.get("portfolio_url", ""))
             linkedin_url = st.text_input("LinkedIn URL (optional)", value=profile.get("linkedin_url", ""))
 
-        d1, d2, d3 = st.columns(3)
+        d1, d2, d3, d4 = st.columns(4)
         with d1:
             cur_dur = profile.get("internship_duration", DURATION_OPTIONS[0])
             internship_duration = st.selectbox("Duration / Season", DURATION_OPTIONS, index=DURATION_OPTIONS.index(cur_dur) if cur_dur in DURATION_OPTIONS else 0)
@@ -750,6 +778,10 @@ with tab_setup:
             cur_country = profile.get("target_country", country_keys[0])
             target_country = st.selectbox("Target Country / Region", country_keys, index=country_keys.index(cur_country) if cur_country in country_keys else 0)
         with d3:
+            comp_keys = list(COMPANY_TYPES.keys())
+            cur_comp = profile.get("company_type_label", comp_keys[0])
+            company_type_label = st.selectbox("Company Type / Industry", comp_keys, index=comp_keys.index(cur_comp) if cur_comp in comp_keys else 0)
+        with d4:
             cur_mode = profile.get("work_mode", WORK_MODE_OPTIONS[0])
             work_mode = st.selectbox("Work Mode", WORK_MODE_OPTIONS, index=WORK_MODE_OPTIONS.index(cur_mode) if cur_mode in WORK_MODE_OPTIONS else 0)
 
@@ -780,6 +812,7 @@ with tab_setup:
                     "location": location.strip(),
                     "internship_duration": internship_duration,
                     "target_country": target_country,
+                    "company_type_label": company_type_label,
                     "work_mode": work_mode,
                     "github_username": github_username.strip(),
                     "portfolio_url": portfolio_url.strip(),
@@ -821,7 +854,15 @@ with tab_setup:
             if profile.get("portfolio_summary"):
                 st.text(profile["portfolio_summary"][:1500])
 
-with tab_run:
+    st.markdown("")
+    if st.button("Next: 2️⃣ Search & Apply →", type="primary", use_container_width=True):
+        st.session_state["active_step"] = 2
+        st.rerun()
+
+elif active_step == 2:
+    if st.button("← Back to 1️⃣ Your CV & Preferences"):
+        st.session_state["active_step"] = 1
+        st.rerun()
     st.subheader("Fast Internship Search & ATS Tailor")
 
     if not profile.get("master_cv_text"):
@@ -835,6 +876,9 @@ with tab_run:
             region_keys = list(REGION_MAP.keys())
             saved_region = profile.get("target_country", region_keys[0])
             region_label = st.selectbox("Target Country / Region", region_keys, index=region_keys.index(saved_region) if saved_region in region_keys else 0)
+            comp_keys = list(COMPANY_TYPES.keys())
+            saved_comp = profile.get("company_type_label", comp_keys[0])
+            run_company_type_label = st.selectbox("Company Type / Industry", comp_keys, index=comp_keys.index(saved_comp) if saved_comp in comp_keys else 0)
             min_score = st.slider("Auto-Apply Threshold (Match %)", 0, 100, int(profile.get("min_match_score", 75)))
             c_s1, c_s2 = st.columns(2)
             with c_s1:
@@ -889,6 +933,7 @@ with tab_run:
                 dry_run=dry_run,
                 delivery_mode=delivery_mode,
                 region=REGION_MAP[region_label],
+                company_type=COMPANY_TYPES[run_company_type_label],
                 use_remotive=use_remotive,
                 use_arbeitnow=use_arbeitnow,
                 use_ats=use_ats,
@@ -940,7 +985,26 @@ with tab_run:
                     column_config={"Apply / Career URL": st.column_config.LinkColumn("Apply / Career URL")},
                 )
 
-with tab_tracker:
+        nav_b1, nav_b2 = st.columns(2)
+        with nav_b1:
+            if st.button("← Back to 1️⃣ Edit CV & Filters", use_container_width=True, key="step2_back_btm"):
+                st.session_state["active_step"] = 1
+                st.rerun()
+        with nav_b2:
+            if st.button("Go to 3️⃣ Saved Drafts & Audits →", use_container_width=True, key="step2_next_btm"):
+                st.session_state["active_step"] = 3
+                st.rerun()
+
+elif active_step == 3:
+    b_top1, b_top2 = st.columns(2)
+    with b_top1:
+        if st.button("← Back to 2️⃣ Search & Apply", use_container_width=True, key="step3_back2"):
+            st.session_state["active_step"] = 2
+            st.rerun()
+    with b_top2:
+        if st.button("← Back to 1️⃣ Your CV & Preferences", use_container_width=True, key="step3_back1"):
+            st.session_state["active_step"] = 1
+            st.rerun()
     st.subheader("Your Tailored CVs, 1-Click Gmail Drafts & ATS Audits")
     stats = db.get_stats()
     m1, m2, m3, m4 = st.columns(4)
@@ -951,9 +1015,14 @@ with tab_tracker:
 
     apps = [a for a in db.list_applications() if a["status"] != "skipped"]
     if not apps:
-        st.info("No results yet. Run the bot in **2️⃣ Search & Apply**.")
+        st.info("No results yet. Go back to **2️⃣ Search & Apply** to run the bot.")
     else:
         _render_ranked_sections(apps, key_prefix="tab3", settings_obj=settings, db_obj=db)
+
+    st.markdown("")
+    if st.button("← Back to 2️⃣ Search & Apply", use_container_width=True, key="step3_back_btm"):
+        st.session_state["active_step"] = 2
+        st.rerun()
 
 st.markdown(
     """
