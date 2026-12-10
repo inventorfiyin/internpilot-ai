@@ -639,6 +639,13 @@ with tab_setup:
                 except Exception:
                     st.error("Could not fetch portfolio URL.")
 
+    if profile.get("github_summary") or profile.get("portfolio_summary"):
+        with st.expander("👀 Preview Synced GitHub & Portfolio Data (Included in AI CV Tailoring)"):
+            if profile.get("github_summary"):
+                st.text(profile["github_summary"])
+            if profile.get("portfolio_summary"):
+                st.text(profile["portfolio_summary"][:1500])
+
 with tab_run:
     st.subheader("Fast Internship Search & ATS Tailor")
 

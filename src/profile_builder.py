@@ -29,6 +29,22 @@ def fetch_github_summary(username: str, max_repos: int = 12, timeout: int = 15) 
     headers = {"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
 
     resp = requests.get(url, params=params, headers=headers, timeout=timeout)
+    if resp.status_code == 403:
+        # Fallback to public HTML page if GitHub REST API rate-limits shared cloud IPs
+        html_resp = requests.get(f"https://github.com/{username}?tab=repositories", headers={"User-Agent": USER_AGENT}, timeout=timeout)
+        html_resp.raise_for_status()
+        soup = BeautifulSoup(html_resp.text, "html.parser")
+        lines = [f"GitHub Profile: https://github.com/{username}", "Top Repositories:"]
+        for li in soup.select("li[itemprop='owns']")[:max_repos]:
+            a = li.select_one("a[itemprop='name codeRepository']")
+            name = a.get_text(strip=True) if a else ""
+            desc_el = li.select_one("p[itemprop='description']")
+            desc = desc_el.get_text(strip=True) if desc_el else "No description"
+            lang_el = li.select_one("span[itemprop='programmingLanguage']")
+            lang = lang_el.get_text(strip=True) if lang_el else "N/A"
+            if name:
+                lines.append(f"- {name} ({lang}): {desc} [https://github.com/{username}/{name}]")
+        return "\n".join(lines) if len(lines) > 2 else f"GitHub Profile: https://github.com/{username}"
     resp.raise_for_status()
     repos = resp.json()
 
