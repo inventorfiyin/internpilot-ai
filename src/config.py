@@ -37,6 +37,7 @@ class Settings:
     admin_username: str = field(default_factory=lambda: os.getenv("ADMIN_USERNAME", ""))
     admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
     admin_route_key: str = field(default_factory=lambda: os.getenv("ADMIN_ROUTE_KEY", ""))
+    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
 
 
 def ensure_dirs() -> None:

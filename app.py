@@ -473,7 +473,7 @@ with top_r:
 _inject_theme_css(theme_mode)
 
 server_settings = Settings()
-analytics = AnalyticsDB()
+analytics = AnalyticsDB(database_url=server_settings.database_url)
 portal_param = st.query_params.get("portal", "")
 
 # ==============================================================================
