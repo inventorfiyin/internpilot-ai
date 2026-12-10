@@ -447,13 +447,14 @@ def search_live_web_internships(
         for q in queries:
             loc = "Nigeria" if "nigeria" in q.lower() or "myjobmag" in q.lower() else (region if region != "All" else "Global / See link")
             futs.append(pool.submit(_fetch_rss, "https://www.bing.com/search", {"q": q, "format": "rss"}, loc))
-        # Also query Google News RSS for fresh internship announcements in the exact field
+        # Also query Google News RSS for fresh internship announcements in the exact field & region
+        gn_params = {"q": f"{kw_part} internship {region if region != 'All' else 'Nigeria OR UK OR Europe'} 2027", "hl": "en-GB", "gl": "GB", "ceid": "GB:en"}
         futs.append(
             pool.submit(
                 _fetch_rss,
                 "https://news.google.com/rss/search",
-                {"q": f"{kw_part} internship 2027", "hl": "en-US", "gl": "US", "ceid": "US:en"},
-                region if region != "All" else "Global",
+                gn_params,
+                region if region != "All" else "Global (Excl. USA)",
             )
         )
         for fut in as_completed(futs):

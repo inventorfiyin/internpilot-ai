@@ -558,3 +558,36 @@ def test_cv_domain_detection_and_1000_plus_companies():
 
     all_urls = load_company_urls(region="All", include_startups=True)
     assert len(all_urls) >= 1000
+
+
+def test_summer_blocks_jan_june_no_usa_and_2500_plus_companies():
+    prof_summer = {"internship_duration": "Summer 2027 (Jun-Sep / 3 months)", "work_mode": "Any"}
+
+    jan_jun = JobListing(
+        external_id="s:1",
+        title="Embedded Systems Intern (January - June 2027)",
+        company="Bosch",
+        location="Germany",
+        url="https://bosch.de",
+        source="live_web",
+        description="6-month internship from January - June 2027.",
+    )
+    ok_jj, reason_jj = passes_pre_filter(jan_jun, prof_summer, keywords=["embedded"], region="germany")
+    assert not ok_jj
+    assert "Off-season" in reason_jj
+
+    usa_role = JobListing(
+        external_id="s:2",
+        title="Embedded Systems Summer 2027 Intern",
+        company="SomeUSCo",
+        location="San Francisco, CA, USA",
+        url="https://someusco.com",
+        source="greenhouse",
+        description="Summer 2027 embedded C internship in San Francisco.",
+    )
+    ok_us, reason_us = passes_pre_filter(usa_role, prof_summer, keywords=["embedded"], region="All")
+    assert not ok_us
+    assert "USA" in reason_us
+
+    all_urls = load_company_urls(region="All", include_startups=True)
+    assert len(all_urls) >= 2500

@@ -42,15 +42,22 @@ JOB_TRACKS = {
 }
 
 REGION_MAP = {
-    "All Visa-Friendly Countries (Nigeria + UK + Taiwan + Europe/Global)": "All",
+    "All Visa-Friendly Countries (Excludes USA)": "All",
     "Nigeria": "nigeria",
     "United Kingdom": "uk",
     "Taiwan": "taiwan",
-    "Europe & Global (Germany, NL, CH, SG, JP, CA)": "europe_global",
+    "Germany": "germany",
+    "Netherlands": "netherlands",
+    "Switzerland": "switzerland",
+    "Canada": "canada",
+    "Singapore": "singapore",
+    "Japan": "japan",
+    "Australia": "australia",
+    "Europe & Nordic (France, Sweden, Ireland, Denmark)": "europe_global",
 }
 
 DURATION_OPTIONS = [
-    "Summer 2027 (3 months / 10-12 weeks)",
+    "Summer 2027 (Jun-Sep / 3 months)",
     "6 Months (SIWES / Industrial Training)",
     "12 Months (Year in Industry / Co-op)",
     "Flexible / Any Internship Duration",

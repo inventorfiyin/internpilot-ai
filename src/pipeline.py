@@ -31,14 +31,61 @@ INTERNSHIP_SIGNAL_RE = re.compile(
 )
 
 
-def passes_pre_filter(job: JobListing, profile: dict, keywords: list[str] | None = None) -> tuple[bool, str]:
-    """Strict undergraduate-internship filter: blocks graduate/senior roles and enforces keyword correlation."""
+OFF_SEASON_SUMMER_RE = re.compile(
+    r"\b(jan(uary)?[\s\-–/]+(jun(e)?|may|apr(il)?)|feb(ruary)?[\s\-–/]+(jun(e)?|jul(y)?)|spring\s+202\d|winter\s+202\d|fall\s+202\d|autumn\s+202\d|sep(tember)?[\s\-–/]+dec(ember)?|oct(ober)?[\s\-–/]+mar(ch)?)\b",
+    re.IGNORECASE,
+)
+
+USA_LOCATION_RE = re.compile(
+    r"\b(united\s+states|u\.s\.a?\.?|usa|san\s+francisco|new\s+york|nyc|seattle|austin|boston|chicago|los\s+angeles|mountain\s+view|palo\s+alto|menlo\s+park|sunnyvale|california|texas|massachusetts|washington,\s*dc|atlanta|denver|,\s*(ca|ny|tx|wa|ma|il|ga|co|fl|va|nc))\b",
+    re.IGNORECASE,
+)
+
+
+def passes_pre_filter(
+    job: JobListing,
+    profile: dict,
+    keywords: list[str] | None = None,
+    region: str = "All",
+) -> tuple[bool, str]:
+    """Strict undergraduate-internship filter: blocks graduate/senior, off-season, and wrong-country roles."""
     title_lower = job.title.lower()
+    loc_lower = (job.location or "").lower()
     combined = f"{job.title} {job.location} {job.description}".lower()
 
     for pattern, reason in HARD_REJECT_PATTERNS:
         if re.search(pattern, title_lower if "senior" in pattern else combined):
             return False, reason
+
+    # Enforce country/visa filter: exclude USA unless user explicitly picked USA
+    reg_norm = (region or "All").strip().lower()
+    if reg_norm != "usa":
+        if USA_LOCATION_RE.search(job.location or "") and "remote" not in loc_lower:
+            return False, f"USA-based role excluded ({job.location})"
+        if job.source != "custom_url" and re.search(r"\b(located\s+in\s+the\s+united\s+states|us\s+work\s+authorization|authorized\s+to\s+work\s+in\s+the\s+u\.?s\.?)\b", combined):
+            return False, "Requires US work authorization"
+
+    # Enforce specific country match when user picked a single country
+    country_hints = {
+        "nigeria": ("nigeria", "lagos", "abuja", "port harcourt", "ibadan", "kano", "ogun", "remote"),
+        "uk": ("uk", "united kingdom", "london", "cambridge", "oxford", "manchester", "edinburgh", "bristol", "remote"),
+        "taiwan": ("taiwan", "taipei", "hsinchu", "taichung", "tainan", "kaohsiung", "remote"),
+        "germany": ("germany", "berlin", "munich", "hamburg", "frankfurt", "stuttgart", "remote"),
+        "netherlands": ("netherlands", "amsterdam", "eindhoven", "rotterdam", "delft", "remote"),
+        "switzerland": ("switzerland", "zurich", "geneva", "lausanne", "basel", "remote"),
+        "canada": ("canada", "toronto", "vancouver", "montreal", "ottawa", "waterloo", "remote"),
+        "singapore": ("singapore", "remote"),
+        "japan": ("japan", "tokyo", "osaka", "kyoto", "yokohama", "remote"),
+        "australia": ("australia", "sydney", "melbourne", "brisbane", "perth", "remote"),
+    }
+    if reg_norm in country_hints and job.source != "custom_url":
+        hints = country_hints[reg_norm]
+        loc_and_title = f"{job.location} {job.title}".lower()
+        if loc_and_title.strip() and not any(h in loc_and_title for h in hints):
+            # Reject if it explicitly names a different country
+            other_countries = [k for k in country_hints if k != reg_norm]
+            if any(oc in loc_and_title for oc in other_countries):
+                return False, f"Located outside target country ({region})"
 
     # Enforce undergraduate internship-only on job boards (custom_url company sites are allowed for cold outreach)
     if job.source != "custom_url":
@@ -61,11 +108,13 @@ def passes_pre_filter(job: JobListing, profile: dict, keywords: list[str] | None
         if "fully remote" in combined or "remote only" in combined:
             return False, "Remote-only role (user selected Onsite)"
 
-    # Smart duration filter:
-    # If user picked 3 months (Summer), allow <= 6 months / "up to 6 months" / "3-6 months",
-    # and only reject strict 12-month / 1-year-only or explicit "minimum 6 months" requirements.
+    # Smart duration & season filter:
+    # If user picked Summer (June-September, 3 months), block off-season cycles (Jan-Jun, Spring, Winter, Fall)
+    # and strict 12-month / minimum-6-month-mandatory roles, while allowing up to 6 months / 3-6 months.
     duration = (profile.get("internship_duration") or "").lower()
     if "3 month" in duration or "summer" in duration:
+        if OFF_SEASON_SUMMER_RE.search(combined):
+            return False, "Off-season dates (e.g., Jan-Jun/Spring/Fall; user selected Summer Jun-Sep)"
         if re.search(r"\b(12[\s-]+months?|1[\s-]+year\s+(placement|internship|co-op)|year\s+in\s+industry)\b", combined):
             return False, "Requires 12-month / 1-year placement (user selected 3-month Summer)"
         if re.search(r"\b(minimum|at\s+least|min\.?)\s+6\s+months?\b", combined):
@@ -183,7 +232,7 @@ def run_pipeline(
             summary.already_seen += 1
             continue
 
-        ok_pre, pre_reason = passes_pre_filter(job, profile, keywords=kw)
+        ok_pre, pre_reason = passes_pre_filter(job, profile, keywords=kw, region=region)
         if not ok_pre:
             summary.pre_filtered += 1
             summary.skipped += 1

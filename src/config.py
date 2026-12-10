@@ -15,6 +15,7 @@ PROFILE_PATH = DATA_DIR / "profile.json"
 PROFILE_TEMPLATE_PATH = DATA_DIR / "profile.template.json"
 COMPANY_URLS_PATH = DATA_DIR / "company_urls.txt"
 STARTUP_URLS_PATH = DATA_DIR / "startup_urls.txt"
+EXTRA_DIRECTORY_PATH = DATA_DIR / "directory_extra.txt"
 ATS_COMPANIES_PATH = DATA_DIR / "ats_companies.json"
 DB_PATH = DATA_DIR / "applications.db"
 
@@ -69,8 +70,23 @@ def _read_urls_from_file(path: Path, region: str = "All") -> list[str]:
     if not path.exists():
         return []
     urls: list[str] = []
-    current_region = "Other"
+    current_region = "other"
     region_norm = region.strip().lower()
+
+    region_tags = (
+        ("UNITED KINGDOM", "uk"),
+        ("TAIWAN", "taiwan"),
+        ("NIGERIA", "nigeria"),
+        ("GERMANY", "germany"),
+        ("NETHERLANDS", "netherlands"),
+        ("SWITZERLAND", "switzerland"),
+        ("CANADA", "canada"),
+        ("SINGAPORE", "singapore"),
+        ("JAPAN", "japan"),
+        ("AUSTRALIA", "australia"),
+        ("USA", "usa"),
+        ("EUROPE", "europe_global"),
+    )
 
     for line in path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -78,17 +94,18 @@ def _read_urls_from_file(path: Path, region: str = "All") -> list[str]:
             continue
         if stripped.startswith("#"):
             upper = stripped.upper()
-            if "UNITED KINGDOM" in upper:
-                current_region = "uk"
-            elif "TAIWAN" in upper:
-                current_region = "taiwan"
-            elif "NIGERIA" in upper:
-                current_region = "nigeria"
-            elif "EUROPE" in upper:
-                current_region = "europe_global"
+            for tag, val in region_tags:
+                if tag in upper:
+                    current_region = val
+                    break
             continue
 
-        if region_norm == "all" or region_norm == current_region:
+        if region_norm == "all":
+            if current_region != "usa":
+                urls.append(stripped)
+        elif region_norm == current_region:
+            urls.append(stripped)
+        elif region_norm == "europe_global" and current_region in ("germany", "netherlands", "switzerland", "europe_global"):
             urls.append(stripped)
     return urls
 
@@ -101,6 +118,7 @@ def load_company_urls(
     urls = _read_urls_from_file(path, region=region)
     if include_startups:
         urls.extend(_read_urls_from_file(STARTUP_URLS_PATH, region=region))
+        urls.extend(_read_urls_from_file(EXTRA_DIRECTORY_PATH, region=region))
     return list(dict.fromkeys(urls))
 
 
